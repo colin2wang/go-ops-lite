@@ -81,6 +81,18 @@ func (db *DB) migrate() error {
 			enabled INTEGER NOT NULL DEFAULT 1,
 			created_at DATETIME DEFAULT CURRENT_TIMESTAMP
 		)`,
+		`CREATE TABLE IF NOT EXISTS deploy_configs (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			name TEXT NOT NULL,
+			type TEXT NOT NULL,
+			target_path TEXT NOT NULL DEFAULT '',
+			start_cmd TEXT NOT NULL DEFAULT '',
+			stop_cmd TEXT NOT NULL DEFAULT '',
+			health_check_url TEXT NOT NULL DEFAULT '',
+			config_content TEXT NOT NULL DEFAULT '',
+			created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+			updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+		)`,
 	}
 
 	for _, q := range queries {

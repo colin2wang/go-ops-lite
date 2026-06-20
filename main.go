@@ -7,8 +7,10 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 	"time"
@@ -46,6 +48,7 @@ func main() {
 	}
 
 	fmt.Printf("[INFO] Admin Password: %s\n", adminPassword)
+	copyToClipboard(adminPassword)
 	fmt.Println("[INFO] Starting OpsLite server...")
 
 	initFileLogger(cfg.Deploy.LogDir)
@@ -60,6 +63,7 @@ func main() {
 	rateLimiter := auth.NewRateLimiter(cfg.Security.MaxLoginAttempts, cfg.Security.LockoutMinutes)
 
 	deployService := service.NewDeployService(cfg.Deploy.WorkDir, cfg.Deploy.BackupDir, db)
+	deployConfigService := service.NewDeployConfigService(db)
 	monitorService := service.NewMonitorService()
 	dslService := service.NewDSLService(deployService, db)
 	systemService := service.NewSystemService()
@@ -69,12 +73,13 @@ func main() {
 
 	authHandler := api.NewAuthHandler(adminPassword, jwtManager, rateLimiter)
 	deployHandler := api.NewDeployHandler(deployService)
-	monitorHandler := api.NewMonitorHandler(monitorService)
+	deployConfigHandler := api.NewDeployConfigHandler(deployConfigService)
+	monitorHandler := api.NewMonitorHandler(monitorService, jwtManager)
 	dslHandler := api.NewDSLHandler(dslService)
 	systemHandler := api.NewSystemHandler(systemService)
 	schedulerHandler := api.NewSchedulerHandler(schedulerService)
 
-	router := api.NewRouter(authHandler, deployHandler, monitorHandler, dslHandler, systemHandler, schedulerHandler)
+	router := api.NewRouter(authHandler, deployHandler, deployConfigHandler, monitorHandler, dslHandler, systemHandler, schedulerHandler)
 	router.Setup()
 
 	setupStaticFiles(router)
@@ -91,6 +96,10 @@ func main() {
 
 	go func() {
 		fmt.Printf("[INFO] Server running on http://%s\n", addr)
+		if runtime.GOOS == "windows" {
+			browserAddr := strings.ReplaceAll(addr, "0.0.0.0", "localhost")
+			openBrowser("http://" + browserAddr)
+		}
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 			log.Fatalf("Server failed: %v", err)
 		}
@@ -167,4 +176,27 @@ func setupStaticFiles(router *api.Router) {
 
 		fileServer.ServeHTTP(c.Writer, c.Request)
 	})
+}
+
+func copyToClipboard(text string) {
+	if runtime.GOOS != "windows" {
+		return
+	}
+	escaped := strings.ReplaceAll(text, "'", "''")
+	cmd := exec.Command("powershell", "-command", fmt.Sprintf("Set-Clipboard -Value '%s'", escaped))
+	if err := cmd.Run(); err != nil {
+		log.Printf("[WARN] Failed to copy password to clipboard: %v", err)
+	} else {
+		fmt.Println("[INFO] Password copied to clipboard")
+	}
+}
+
+func openBrowser(url string) {
+	if runtime.GOOS != "windows" {
+		return
+	}
+	cmd := exec.Command("cmd", "/c", "start", "msedge", url)
+	if err := cmd.Start(); err != nil {
+		log.Printf("[WARN] Failed to open Edge browser: %v", err)
+	}
 }

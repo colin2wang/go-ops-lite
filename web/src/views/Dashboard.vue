@@ -13,6 +13,7 @@
             <el-progress
               type="dashboard"
               :percentage="metrics.cpu?.overall || 0"
+              :format="(p) => Math.round(p) + '%'"
               :color="getProgressColor(metrics.cpu?.overall || 0)"
             />
           </div>
@@ -33,6 +34,7 @@
             <el-progress
               type="dashboard"
               :percentage="metrics.memory?.used_pct || 0"
+              :format="(p) => Math.round(p) + '%'"
               :color="getProgressColor(metrics.memory?.used_pct || 0)"
             />
           </div>
@@ -53,6 +55,7 @@
             <el-progress
               type="dashboard"
               :percentage="mainDisk?.used_pct || 0"
+              :format="(p) => Math.round(p) + '%'"
               :color="getProgressColor(mainDisk?.used_pct || 0)"
             />
           </div>
@@ -94,10 +97,10 @@
           </template>
           <el-table :data="deployHistory" stripe style="width: 100%">
             <el-table-column prop="id" label="ID" width="80" />
-            <el-table-column :label="t('dashboard.type')" width="100">
+            <el-table-column :label="t('dashboard.type')" width="120">
               <template #default="{ row }">
-                <el-tag :type="row.type === 'jar' ? 'primary' : 'success'">
-                  {{ row.type === 'jar' ? t('dashboard.jarDeploy') : t('dashboard.staticDeploy') }}
+                <el-tag :type="getTypeTag(row.type)">
+                  {{ getTypeLabel(row.type) }}
                 </el-tag>
               </template>
             </el-table-column>
@@ -155,6 +158,16 @@ const getProgressColor = (percentage) => {
   if (percentage < 60) return '#67c23a'
   if (percentage < 80) return '#e6a23c'
   return '#f56c6c'
+}
+
+const getTypeTag = (type) => {
+  const map = { jar: 'primary', static: 'success', binary: 'warning', docker: 'info', script: 'danger' }
+  return map[type] || 'info'
+}
+
+const getTypeLabel = (type) => {
+  const map = { jar: t('dashboard.jarDeploy'), static: t('dashboard.staticDeploy'), binary: t('dashboard.binaryDeploy'), docker: t('dashboard.dockerDeploy'), script: t('dashboard.scriptDeploy') }
+  return map[type] || type
 }
 
 const formatBytes = (bytes) => {

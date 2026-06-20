@@ -66,7 +66,7 @@ function Test-Command {
 
 function Build-Frontend {
     Write-Host ""
-    Write-Host "[1/3] Building frontend..." -ForegroundColor Cyan
+    Write-Host "[1/4] Building frontend..." -ForegroundColor Cyan
 
     if (-not (Test-Path "web\node_modules")) {
         Write-Host "  Installing npm dependencies..." -ForegroundColor Gray
@@ -179,7 +179,21 @@ Write-Host "Targets: $($targets -join ', ')" -ForegroundColor White
 Build-Frontend
 
 Write-Host ""
-Write-Host "[2/3] Building Go binaries..." -ForegroundColor Cyan
+Write-Host "[2/4] Copying configs..." -ForegroundColor Cyan
+
+if (Test-Path "configs") {
+    $configDest = Join-Path $OutputDir "configs"
+    if (-not (Test-Path $configDest)) {
+        New-Item -ItemType Directory -Path $configDest | Out-Null
+    }
+    Copy-Item -Path "configs\*" -Destination $configDest -Recurse -Force
+    Write-Host "  configs/ -> $configDest" -ForegroundColor Green
+} else {
+    Write-Host "  [WARN] configs/ not found, skipped" -ForegroundColor Yellow
+}
+
+Write-Host ""
+Write-Host "[3/4] Building Go binaries..." -ForegroundColor Cyan
 
 $successCount = 0
 $failCount = 0
@@ -195,7 +209,7 @@ foreach ($target in $targets) {
 }
 
 Write-Host ""
-Write-Host "[3/3] Result" -ForegroundColor Cyan
+Write-Host "[4/4] Result" -ForegroundColor Cyan
 Write-Host "  Success: $successCount" -ForegroundColor Green
 if ($failCount -gt 0) {
     Write-Host "  Failed: $failCount" -ForegroundColor Red

@@ -7,18 +7,20 @@ import (
 )
 
 type Router struct {
-	engine           *gin.Engine
-	authHandler      *AuthHandler
-	deployHandler    *DeployHandler
-	monitorHandler   *MonitorHandler
-	dslHandler       *DSLHandler
-	systemHandler    *SystemHandler
-	schedulerHandler *SchedulerHandler
+	engine              *gin.Engine
+	authHandler         *AuthHandler
+	deployHandler       *DeployHandler
+	deployConfigHandler *DeployConfigHandler
+	monitorHandler      *MonitorHandler
+	dslHandler          *DSLHandler
+	systemHandler       *SystemHandler
+	schedulerHandler    *SchedulerHandler
 }
 
 func NewRouter(
 	authHandler *AuthHandler,
 	deployHandler *DeployHandler,
+	deployConfigHandler *DeployConfigHandler,
 	monitorHandler *MonitorHandler,
 	dslHandler *DSLHandler,
 	systemHandler *SystemHandler,
@@ -30,13 +32,14 @@ func NewRouter(
 	engine.Use(corsMiddleware())
 
 	return &Router{
-		engine:           engine,
-		authHandler:      authHandler,
-		deployHandler:    deployHandler,
-		monitorHandler:   monitorHandler,
-		dslHandler:       dslHandler,
-		systemHandler:    systemHandler,
-		schedulerHandler: schedulerHandler,
+		engine:              engine,
+		authHandler:         authHandler,
+		deployHandler:       deployHandler,
+		deployConfigHandler: deployConfigHandler,
+		monitorHandler:      monitorHandler,
+		dslHandler:          dslHandler,
+		systemHandler:       systemHandler,
+		schedulerHandler:    schedulerHandler,
 	}
 }
 
@@ -64,8 +67,21 @@ func (r *Router) Setup() {
 			{
 				deploy.POST("/jar", r.deployHandler.DeployJar)
 				deploy.POST("/static", r.deployHandler.DeployStatic)
+				deploy.POST("/binary", r.deployHandler.DeployBinary)
+				deploy.POST("/docker", r.deployHandler.DeployDocker)
+				deploy.POST("/script", r.deployHandler.DeployScript)
 				deploy.POST("/rollback/:id", r.deployHandler.Rollback)
 				deploy.GET("/history", r.deployHandler.GetHistory)
+				deploy.GET("/history/:id/logs", r.deployHandler.GetHistoryLogs)
+			}
+
+			configs := protected.Group("/deploy/configs")
+			{
+				configs.GET("", r.deployConfigHandler.List)
+				configs.GET("/:id", r.deployConfigHandler.Get)
+				configs.POST("", r.deployConfigHandler.Create)
+				configs.PUT("/:id", r.deployConfigHandler.Update)
+				configs.DELETE("/:id", r.deployConfigHandler.Delete)
 			}
 
 			dsl := protected.Group("/dsl")
@@ -87,9 +103,10 @@ func (r *Router) Setup() {
 			}
 		}
 
-		protected.GET("/system/metrics", r.monitorHandler.StreamMetrics)
-		protected.GET("/logs/stream/:task_id", r.deployHandler.StreamLogs)
+		v1.GET("/system/metrics", r.monitorHandler.StreamMetricsWithAuth)
 	}
+
+	r.engine.GET("/api/v1/logs/stream/:task_id", r.deployHandler.StreamLogs)
 }
 
 func (r *Router) Run(addr string) error {

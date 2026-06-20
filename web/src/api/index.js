@@ -30,7 +30,10 @@ export const authApi = {
 
 export const systemApi = {
   check: () => api.get('/system/check'),
-  metrics: () => new WebSocket(`ws://${window.location.host}/api/v1/system/metrics`)
+  metrics: () => {
+    const token = localStorage.getItem('token')
+    return new WebSocket(`ws://${window.location.host}/api/v1/system/metrics?token=${token}`)
+  }
 }
 
 export const deployApi = {
@@ -40,9 +43,27 @@ export const deployApi = {
   deployStatic: (formData) => api.post('/deploy/static', formData, {
     headers: { 'Content-Type': 'multipart/form-data' }
   }),
+  deployBinary: (formData) => api.post('/deploy/binary', formData, {
+    headers: { 'Content-Type': 'multipart/form-data' }
+  }),
+  deployDocker: (formData) => api.post('/deploy/docker', formData, {
+    headers: { 'Content-Type': 'multipart/form-data' }
+  }),
+  deployScript: (formData) => api.post('/deploy/script', formData, {
+    headers: { 'Content-Type': 'multipart/form-data' }
+  }),
   rollback: (id) => api.post(`/deploy/rollback/${id}`),
   history: () => api.get('/deploy/history'),
+  historyLogs: (id) => api.get(`/deploy/history/${id}/logs`),
   streamLogs: (taskId) => new WebSocket(`ws://${window.location.host}/api/v1/logs/stream/${taskId}`)
+}
+
+export const deployConfigApi = {
+  list: () => api.get('/deploy/configs'),
+  get: (id) => api.get(`/deploy/configs/${id}`),
+  create: (data) => api.post('/deploy/configs', data),
+  update: (id, data) => api.put(`/deploy/configs/${id}`, data),
+  delete: (id) => api.delete(`/deploy/configs/${id}`)
 }
 
 export const dslApi = {

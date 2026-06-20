@@ -1,0 +1,22 @@
+server:
+  port: 8080
+  host: "0.0.0.0"
+
+jwt:
+  secret: ""
+  expire_days: 7
+
+database:
+  path: "./data/opslite.db"
+
+deploy:
+  work_dir: "./work"
+  backup_dir: "./backup"
+  log_dir: "./logs"
+
+security:
+  max_login_attempts: 5
+  lockout_minutes: 10
+
+monitor:
+  interval_seconds: 3

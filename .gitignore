@@ -1,0 +1,34 @@
+# Binaries
+opslite
+opslite.exe
+*.exe
+
+# Build output
+dist/
+build/
+
+# Runtime data
+uploads/
+tmp/
+backup/
+logs/
+data/
+*.db
+
+# Frontend
+web/node_modules/
+web/dist/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Environment
+.env
+.env.local

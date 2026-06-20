@@ -6,6 +6,8 @@ import (
 	"log"
 	"net/http"
 	"strings"
+
+	"github.com/gin-gonic/gin"
 )
 
 //go:embed web/dist/*
@@ -19,39 +21,34 @@ func getWebFS() (http.FileSystem, bool) {
 	return http.FS(subFS), true
 }
 
-func serveEmbeddedFiles(handler http.Handler) bool {
+func serveEmbeddedFiles(engine *gin.Engine) {
 	webFS, ok := getWebFS()
 	if !ok {
-		return false
+		log.Println("[WARN] Embedded web files not available")
+		return
 	}
 
 	log.Println("[INFO] Using embedded web files")
 
-	mux, isMux := handler.(*http.ServeMux)
-	if !isMux {
-		return false
-	}
-
-	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		path := r.URL.Path
+	engine.NoRoute(func(c *gin.Context) {
+		path := c.Request.URL.Path
 		if path == "/" {
 			path = "/index.html"
 		}
 
 		if strings.HasPrefix(path, "/api") {
+			c.Status(http.StatusNotFound)
 			return
 		}
 
 		f, err := webFS.Open(strings.TrimPrefix(path, "/"))
 		if err != nil {
-			r.URL.Path = "/"
-			http.FileServer(webFS).ServeHTTP(w, r)
+			c.Request.URL.Path = "/"
+			http.FileServer(webFS).ServeHTTP(c.Writer, c.Request)
 			return
 		}
 		f.Close()
 
-		http.FileServer(webFS).ServeHTTP(w, r)
+		http.FileServer(webFS).ServeHTTP(c.Writer, c.Request)
 	})
-
-	return true
 }

@@ -3,32 +3,32 @@
     <el-card>
       <template #header>
         <div class="card-header">
-          <span>环境检测报告</span>
+          <span>{{ t('system.title') }}</span>
           <el-button type="primary" @click="loadReport" :loading="loading">
-            <el-icon><Refresh /></el-icon> 刷新
+            <el-icon><Refresh /></el-icon> {{ t('common.refresh') }}
           </el-button>
         </div>
       </template>
 
-      <el-descriptions title="系统信息" :column="2" border>
-        <el-descriptions-item label="操作系统">{{ report.os || '-' }}</el-descriptions-item>
-        <el-descriptions-item label="架构">{{ report.arch || '-' }}</el-descriptions-item>
+      <el-descriptions :title="t('system.os')" :column="2" border>
+        <el-descriptions-item :label="t('system.os')">{{ report.os || '-' }}</el-descriptions-item>
+        <el-descriptions-item :label="t('system.arch')">{{ report.arch || '-' }}</el-descriptions-item>
       </el-descriptions>
 
-      <el-divider>磁盘空间</el-divider>
+      <el-divider>{{ t('system.diskSpace') }}</el-divider>
       <el-table :data="report.disk_info || []" stripe>
-        <el-table-column prop="mount" label="挂载点" />
-        <el-table-column label="总容量">
+        <el-table-column prop="mount" :label="t('system.mountPoint')" />
+        <el-table-column :label="t('system.total')">
           <template #default="{ row }">
             {{ formatBytes(row.total) }}
           </template>
         </el-table-column>
-        <el-table-column label="可用空间">
+        <el-table-column :label="t('system.available')">
           <template #default="{ row }">
             {{ formatBytes(row.free) }}
           </template>
         </el-table-column>
-        <el-table-column label="使用率">
+        <el-table-column :label="t('system.usage')">
           <template #default="{ row }">
             <el-progress
               :percentage="row.used_pct"
@@ -39,17 +39,17 @@
         </el-table-column>
       </el-table>
 
-      <el-divider>依赖检查</el-divider>
+      <el-divider>{{ t('system.dependencies') }}</el-divider>
       <el-table :data="report.dependencies || []" stripe>
-        <el-table-column prop="name" label="工具名称" />
-        <el-table-column label="状态" width="100">
+        <el-table-column prop="name" :label="t('system.toolName')" />
+        <el-table-column :label="t('system.status')" width="100">
           <template #default="{ row }">
             <el-tag :type="row.found ? 'success' : 'danger'">
-              {{ row.found ? '已安装' : '未安装' }}
+              {{ row.found ? t('system.installed') : t('system.notInstalled') }}
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column prop="version" label="版本">
+        <el-table-column prop="version" :label="t('system.version')">
           <template #default="{ row }">
             {{ row.version || '-' }}
           </template>
@@ -61,9 +61,11 @@
 
 <script setup>
 import { ref, onMounted } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import { systemApi } from '../api'
 
+const { t } = useI18n()
 const report = ref({})
 const loading = ref(false)
 
@@ -87,7 +89,7 @@ const loadReport = async () => {
   try {
     report.value = await systemApi.check()
   } catch (e) {
-    ElMessage.error('获取环境报告失败')
+    ElMessage.error(t('system.loadFailed'))
   } finally {
     loading.value = false
   }

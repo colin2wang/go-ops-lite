@@ -15,7 +15,7 @@
       >
         <el-menu-item v-for="item in menuItems" :key="item.path" :index="item.path">
           <el-icon><component :is="item.icon" /></el-icon>
-          <template #title>{{ item.title }}</template>
+          <template #title>{{ t(item.titleKey) }}</template>
         </el-menu-item>
       </el-menu>
     </el-aside>
@@ -26,15 +26,28 @@
           <Expand v-else />
         </el-icon>
         <div class="header-right">
+          <el-select
+            v-model="currentLocale"
+            size="small"
+            style="width: 100px; margin-right: 16px;"
+            @change="changeLocale"
+          >
+            <el-option
+              v-for="loc in locales"
+              :key="loc.code"
+              :label="loc.name"
+              :value="loc.code"
+            />
+          </el-select>
           <el-dropdown @command="handleCommand">
             <span class="el-dropdown-link">
               <el-icon><User /></el-icon>
-              管理员
+              {{ t('common.login') }}
               <el-icon class="el-icon--right"><ArrowDown /></el-icon>
             </span>
             <template #dropdown>
               <el-dropdown-menu>
-                <el-dropdown-item command="logout">退出登录</el-dropdown-item>
+                <el-dropdown-item command="logout">{{ t('common.logout') }}</el-dropdown-item>
               </el-dropdown-menu>
             </template>
           </el-dropdown>
@@ -50,20 +63,29 @@
 <script setup>
 import { ref, computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
+import { locales } from '../locales'
 
+const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const isCollapse = ref(false)
+const currentLocale = ref(localStorage.getItem('locale') || 'en')
 
 const currentPath = computed(() => route.path)
 
 const menuItems = [
-  { path: '/dashboard', title: '系统监控', icon: 'Monitor' },
-  { path: '/deploy', title: '部署管理', icon: 'Upload' },
-  { path: '/dsl', title: 'DSL 配置', icon: 'Document' },
-  { path: '/scheduler', title: '定时任务', icon: 'Timer' },
-  { path: '/system', title: '环境检测', icon: 'Setting' }
+  { path: '/dashboard', titleKey: 'menu.dashboard', icon: 'Monitor' },
+  { path: '/deploy', titleKey: 'menu.deploy', icon: 'Upload' },
+  { path: '/dsl', titleKey: 'menu.dsl', icon: 'Document' },
+  { path: '/scheduler', titleKey: 'menu.scheduler', icon: 'Timer' },
+  { path: '/system', titleKey: 'menu.system', icon: 'Setting' }
 ]
+
+const changeLocale = (lang) => {
+  localStorage.setItem('locale', lang)
+  location.reload()
+}
 
 const handleCommand = (command) => {
   if (command === 'logout') {

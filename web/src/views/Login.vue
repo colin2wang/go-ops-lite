@@ -3,15 +3,15 @@
     <div class="login-card">
       <div class="login-header">
         <el-icon :size="48" color="#409eff"><Monitor /></el-icon>
-        <h1>OpsLite</h1>
-        <p>自动化运维工具</p>
+        <h1>{{ t('login.title') }}</h1>
+        <p>{{ t('login.subtitle') }}</p>
       </div>
       <el-form ref="formRef" :model="form" :rules="rules" class="login-form">
         <el-form-item prop="password">
           <el-input
             v-model="form.password"
             type="password"
-            placeholder="请输入管理员密码"
+            :placeholder="t('login.passwordPlaceholder')"
             size="large"
             show-password
             @keyup.enter="handleLogin"
@@ -29,13 +29,13 @@
             class="login-btn"
             @click="handleLogin"
           >
-            登 录
+            {{ t('common.login') }}
           </el-button>
         </el-form-item>
       </el-form>
       <div class="login-tip">
         <el-text type="info" size="small">
-          密码请查看服务器控制台输出
+          {{ t('login.tip') }}
         </el-text>
       </div>
     </div>
@@ -45,9 +45,11 @@
 <script setup>
 import { ref, reactive } from 'vue'
 import { useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import { authApi } from '../api'
 
+const { t } = useI18n()
 const router = useRouter()
 const formRef = ref(null)
 const loading = ref(false)
@@ -58,7 +60,7 @@ const form = reactive({
 
 const rules = {
   password: [
-    { required: true, message: '请输入密码', trigger: 'blur' }
+    { required: true, message: () => t('login.passwordPlaceholder'), trigger: 'blur' }
   ]
 }
 
@@ -70,10 +72,10 @@ const handleLogin = async () => {
   try {
     const res = await authApi.login(form.password)
     localStorage.setItem('token', res.token)
-    ElMessage.success('登录成功')
+    ElMessage.success(t('common.success'))
     router.push('/')
   } catch (error) {
-    ElMessage.error(error.response?.data?.error || '登录失败')
+    ElMessage.error(error.response?.data?.error || t('login.loginFailed'))
   } finally {
     loading.value = false
   }

@@ -1,10 +1,10 @@
 <template>
   <div class="deploy">
     <el-tabs v-model="activeTab">
-      <el-tab-pane label="JAR 部署" name="jar">
+      <el-tab-pane :label="t('deploy.jarTab')" name="jar">
         <el-card>
           <el-form :model="jarForm" label-width="120px">
-            <el-form-item label="JAR 文件">
+            <el-form-item :label="t('deploy.targetPath')">
               <el-upload
                 ref="jarUpload"
                 :auto-upload="false"
@@ -12,34 +12,34 @@
                 accept=".jar"
                 :on-change="handleJarFileChange"
               >
-                <el-button type="primary">选择 JAR 文件</el-button>
+                <el-button type="primary">{{ t('deploy.selectJar') }}</el-button>
                 <template #tip>
-                  <div class="el-upload__tip">支持 .jar 文件</div>
+                  <div class="el-upload__tip">{{ t('deploy.jarTip') }}</div>
                 </template>
               </el-upload>
             </el-form-item>
-            <el-form-item label="目标路径">
-              <el-input v-model="jarForm.targetPath" placeholder="/opt/app/my-app.jar" />
+            <el-form-item :label="t('deploy.targetPath')">
+              <el-input v-model="jarForm.targetPath" :placeholder="t('deploy.targetPathPlaceholder')" />
             </el-form-item>
-            <el-form-item label="启动命令">
-              <el-input v-model="jarForm.startCmd" placeholder="java -Xms512m -Xmx1024m -jar /opt/app/my-app.jar" />
+            <el-form-item :label="t('deploy.startCmd')">
+              <el-input v-model="jarForm.startCmd" :placeholder="t('deploy.startCmdPlaceholder')" />
             </el-form-item>
-            <el-form-item label="健康检查 URL">
-              <el-input v-model="jarForm.healthUrl" placeholder="http://localhost:8080/health" />
+            <el-form-item :label="t('deploy.healthUrl')">
+              <el-input v-model="jarForm.healthUrl" :placeholder="t('deploy.healthUrlPlaceholder')" />
             </el-form-item>
             <el-form-item>
               <el-button type="primary" :loading="deploying" @click="handleJarDeploy">
-                开始部署
+                {{ deploying ? t('deploy.deploying') : t('deploy.startDeploy') }}
               </el-button>
             </el-form-item>
           </el-form>
         </el-card>
       </el-tab-pane>
 
-      <el-tab-pane label="静态资源部署" name="static">
+      <el-tab-pane :label="t('deploy.staticTab')" name="static">
         <el-card>
           <el-form :model="staticForm" label-width="120px">
-            <el-form-item label="资源包">
+            <el-form-item :label="t('deploy.targetPath')">
               <el-upload
                 ref="staticUpload"
                 :auto-upload="false"
@@ -47,18 +47,18 @@
                 accept=".zip,.tar.gz,.tgz"
                 :on-change="handleStaticFileChange"
               >
-                <el-button type="primary">选择压缩包</el-button>
+                <el-button type="primary">{{ t('deploy.selectPackage') }}</el-button>
                 <template #tip>
-                  <div class="el-upload__tip">支持 .zip、.tar.gz 格式</div>
+                  <div class="el-upload__tip">{{ t('deploy.archiveTip') }}</div>
                 </template>
               </el-upload>
             </el-form-item>
-            <el-form-item label="目标路径">
-              <el-input v-model="staticForm.targetPath" placeholder="/var/www/html" />
+            <el-form-item :label="t('deploy.targetPath')">
+              <el-input v-model="staticForm.targetPath" :placeholder="t('deploy.staticTargetPlaceholder')" />
             </el-form-item>
             <el-form-item>
               <el-button type="primary" :loading="deploying" @click="handleStaticDeploy">
-                开始部署
+                {{ deploying ? t('deploy.deploying') : t('deploy.startDeploy') }}
               </el-button>
             </el-form-item>
           </el-form>
@@ -69,9 +69,9 @@
     <el-card style="margin-top: 20px;" v-if="currentTaskId">
       <template #header>
         <div class="card-header">
-          <span>部署日志</span>
+          <span>{{ t('deploy.logs') }}</span>
           <el-tag :type="deployStatus === 'success' ? 'success' : deployStatus === 'failed' ? 'danger' : 'warning'">
-            {{ deployStatus === 'success' ? '完成' : deployStatus === 'failed' ? '失败' : '进行中' }}
+            {{ deployStatus === 'success' ? t('deploy.completed') : deployStatus === 'failed' ? t('deploy.failedStatus') : t('deploy.runningStatus') }}
           </el-tag>
         </div>
       </template>
@@ -88,9 +88,11 @@
 
 <script setup>
 import { ref, nextTick, onUnmounted } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import { deployApi } from '../api'
 
+const { t } = useI18n()
 const activeTab = ref('jar')
 const deploying = ref(false)
 const currentTaskId = ref(null)
@@ -122,11 +124,11 @@ const handleStaticFileChange = (file) => {
 
 const handleJarDeploy = async () => {
   if (!jarForm.value.file) {
-    ElMessage.warning('请选择 JAR 文件')
+    ElMessage.warning(t('deploy.pleaseSelectFile'))
     return
   }
   if (!jarForm.value.targetPath) {
-    ElMessage.warning('请输入目标路径')
+    ElMessage.warning(t('deploy.pleaseEnterTarget'))
     return
   }
 
@@ -143,9 +145,9 @@ const handleJarDeploy = async () => {
     deployStatus.value = 'running'
     logs.value = []
     connectLogStream()
-    ElMessage.success('部署任务已启动')
+    ElMessage.success(t('deploy.deployStarted'))
   } catch (e) {
-    ElMessage.error('部署失败')
+    ElMessage.error(t('deploy.deployFailed'))
   } finally {
     deploying.value = false
   }
@@ -153,11 +155,11 @@ const handleJarDeploy = async () => {
 
 const handleStaticDeploy = async () => {
   if (!staticForm.value.file) {
-    ElMessage.warning('请选择资源包')
+    ElMessage.warning(t('deploy.pleaseSelectFile'))
     return
   }
   if (!staticForm.value.targetPath) {
-    ElMessage.warning('请输入目标路径')
+    ElMessage.warning(t('deploy.pleaseEnterTarget'))
     return
   }
 
@@ -172,9 +174,9 @@ const handleStaticDeploy = async () => {
     deployStatus.value = 'running'
     logs.value = []
     connectLogStream()
-    ElMessage.success('部署任务已启动')
+    ElMessage.success(t('deploy.deployStarted'))
   } catch (e) {
-    ElMessage.error('部署失败')
+    ElMessage.error(t('deploy.deployFailed'))
   } finally {
     deploying.value = false
   }
@@ -213,7 +215,7 @@ const connectLogStream = () => {
 
 const formatTime = (dateStr) => {
   if (!dateStr) return ''
-  return new Date(dateStr).toLocaleTimeString('zh-CN')
+  return new Date(dateStr).toLocaleTimeString()
 }
 
 onUnmounted(() => {

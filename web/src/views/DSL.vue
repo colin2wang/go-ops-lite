@@ -5,9 +5,9 @@
         <el-card>
           <template #header>
             <div class="card-header">
-              <span>DSL 配置列表</span>
+              <span>{{ t('dsl.title') }}</span>
               <el-button type="primary" size="small" @click="handleNew">
-                <el-icon><Plus /></el-icon> 新建
+                <el-icon><Plus /></el-icon> {{ t('dsl.newConfig') }}
               </el-button>
             </div>
           </template>
@@ -21,7 +21,7 @@
               <div class="config-name">{{ item.name }}</div>
               <div class="config-time">{{ formatDate(item.updated_at) }}</div>
             </div>
-            <el-empty v-if="configs.length === 0" description="暂无配置" />
+            <el-empty v-if="configs.length === 0" :description="t('common.noData')" />
           </div>
         </el-card>
       </el-col>
@@ -29,36 +29,36 @@
         <el-card>
           <template #header>
             <div class="card-header">
-              <span>{{ isEditing ? '编辑配置' : '新建配置' }}</span>
+              <span>{{ isEditing ? t('dsl.editConfig') : t('dsl.newConfigTitle') }}</span>
               <div>
                 <el-button type="primary" @click="handleSave" :loading="saving">
-                  <el-icon><Check /></el-icon> 保存
+                  <el-icon><Check /></el-icon> {{ t('common.save') }}
                 </el-button>
                 <el-button type="success" @click="handleExecute" :disabled="!currentId">
-                  <el-icon><VideoPlay /></el-icon> 执行
+                  <el-icon><VideoPlay /></el-icon> {{ t('common.execute') }}
                 </el-button>
               </div>
             </div>
           </template>
           <el-form :model="form" label-width="80px">
-            <el-form-item label="名称">
-              <el-input v-model="form.name" placeholder="配置名称" />
+            <el-form-item :label="t('dsl.configName')">
+              <el-input v-model="form.name" :placeholder="t('dsl.configName')" />
             </el-form-item>
-            <el-form-item label="DSL 内容">
+            <el-form-item :label="t('dsl.dslContent')">
               <el-input
                 v-model="form.content"
                 type="textarea"
                 :autosize="{ minRows: 15, maxRows: 30 }"
-                placeholder="在此输入 YAML DSL 配置..."
+                :placeholder="t('dsl.dslPlaceholder')"
               />
             </el-form-item>
           </el-form>
 
-          <el-divider>预览模板</el-divider>
+          <el-divider>{{ t('common.execute') }}</el-divider>
           <div class="template-list">
-            <el-button size="small" @click="insertTemplate('java')">Java 部署模板</el-button>
-            <el-button size="small" @click="insertTemplate('static')">静态资源模板</el-button>
-            <el-button size="small" @click="insertTemplate('combined')">组合模板</el-button>
+            <el-button size="small" @click="insertTemplate('java')">{{ t('dsl.javaTemplate') }}</el-button>
+            <el-button size="small" @click="insertTemplate('static')">{{ t('dsl.staticTemplate') }}</el-button>
+            <el-button size="small" @click="insertTemplate('combined')">{{ t('dsl.combinedTemplate') }}</el-button>
           </div>
         </el-card>
       </el-col>
@@ -68,9 +68,11 @@
 
 <script setup>
 import { ref, onMounted } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { dslApi } from '../api'
 
+const { t } = useI18n()
 const configs = ref([])
 const currentId = ref(null)
 const isEditing = ref(false)
@@ -83,9 +85,9 @@ const form = ref({
 
 const templates = {
   java: `version: "1.0"
-name: "Java 应用部署"
+name: "Java Deploy"
 tasks:
-  - name: "部署后端服务"
+  - name: "Deploy backend"
     type: java_deploy
     config:
       jar_name: "my-app.jar"
@@ -93,25 +95,25 @@ tasks:
       start_cmd: "java -Xms512m -Xmx1024m -jar /opt/app/my-app.jar"
       health_check_url: "http://localhost:8080/health"`,
   static: `version: "1.0"
-name: "前端资源部署"
+name: "Static Deploy"
 tasks:
-  - name: "部署前端资源"
+  - name: "Deploy frontend"
     type: static_deploy
     config:
       package_name: "web-dist.zip"
       target_path: "/var/www/html"
       clean_before_extract: true`,
   combined: `version: "1.0"
-name: "全量部署"
+name: "Full Deploy"
 tasks:
-  - name: "更新后端服务"
+  - name: "Deploy backend"
     type: java_deploy
     config:
       jar_name: "my-app.jar"
       target_path: "/opt/app/my-app.jar"
       start_cmd: "java -Xms512m -Xmx1024m -jar /opt/app/my-app.jar"
       health_check_url: "http://localhost:8080/health"
-  - name: "更新前端资源"
+  - name: "Deploy frontend"
     type: static_deploy
     config:
       package_name: "web-dist.zip"
@@ -140,11 +142,11 @@ const handleNew = () => {
 
 const handleSave = async () => {
   if (!form.value.name) {
-    ElMessage.warning('请输入配置名称')
+    ElMessage.warning(t('dsl.enterName'))
     return
   }
   if (!form.value.content) {
-    ElMessage.warning('请输入 DSL 内容')
+    ElMessage.warning(t('dsl.enterContent'))
     return
   }
 
@@ -155,10 +157,10 @@ const handleSave = async () => {
       name: form.value.name,
       content: form.value.content
     })
-    ElMessage.success('保存成功')
+    ElMessage.success(t('dsl.saveSuccess'))
     loadConfigs()
   } catch (e) {
-    ElMessage.error('保存失败')
+    ElMessage.error(t('dsl.saveFailed'))
   } finally {
     saving.value = false
   }
@@ -166,19 +168,19 @@ const handleSave = async () => {
 
 const handleExecute = async () => {
   if (!currentId.value) {
-    ElMessage.warning('请先选择配置')
+    ElMessage.warning(t('dsl.selectConfig'))
     return
   }
 
   try {
-    await ElMessageBox.confirm('确定要执行此配置吗？', '确认执行', {
+    await ElMessageBox.confirm(t('dsl.confirmExecute'), t('common.confirm'), {
       type: 'warning'
     })
     const res = await dslApi.execute(currentId.value)
-    ElMessage.success(`任务已启动，ID: ${res.task_id}`)
+    ElMessage.success(`${t('dsl.taskStarted')} ${res.task_id}`)
   } catch (e) {
     if (e !== 'cancel') {
-      ElMessage.error('执行失败')
+      ElMessage.error(t('common.error'))
     }
   }
 }
@@ -189,7 +191,7 @@ const insertTemplate = (type) => {
 
 const formatDate = (dateStr) => {
   if (!dateStr) return '-'
-  return new Date(dateStr).toLocaleString('zh-CN')
+  return new Date(dateStr).toLocaleString()
 }
 
 onMounted(() => {

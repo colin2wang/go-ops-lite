@@ -1,6 +1,9 @@
 package service
 
 import (
+	"sync"
+	"time"
+
 	"github.com/shirou/gopsutil/v3/cpu"
 	"github.com/shirou/gopsutil/v3/disk"
 	"github.com/shirou/gopsutil/v3/mem"
@@ -45,31 +48,53 @@ type NetMetrics struct {
 	PacketsRecv uint64 `json:"packets_recv"`
 }
 
-type MonitorService struct{}
+type MonitorService struct {
+	mu          sync.RWMutex
+	cachedCores []float64
+}
 
 func NewMonitorService() *MonitorService {
-	return &MonitorService{}
+	s := &MonitorService{}
+	go s.collectCoresLoop()
+	return s
+}
+
+func (s *MonitorService) collectCoresLoop() {
+	for {
+		cores, err := cpu.Percent(time.Second, true)
+		if err == nil && len(cores) > 0 {
+			s.mu.Lock()
+			s.cachedCores = cores
+			s.mu.Unlock()
+		} else {
+			time.Sleep(3 * time.Second)
+		}
+	}
+}
+
+func (s *MonitorService) getCachedCores() []float64 {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.cachedCores == nil {
+		return []float64{}
+	}
+	return s.cachedCores
 }
 
 func (s *MonitorService) CollectMetrics() (*SystemMetrics, error) {
-	cpuPercent, err := cpu.Percent(0, true)
-	if err != nil {
-		return nil, err
-	}
-
 	overall, err := cpu.Percent(0, false)
 	if err != nil {
-		return nil, err
+		overall = []float64{0}
 	}
 
 	v, err := mem.VirtualMemory()
 	if err != nil {
-		return nil, err
+		v = &mem.VirtualMemoryStat{}
 	}
 
 	diskStats, err := disk.Partitions(false)
 	if err != nil {
-		return nil, err
+		diskStats = []disk.PartitionStat{}
 	}
 
 	var partitions []PartitionInfo
@@ -89,7 +114,7 @@ func (s *MonitorService) CollectMetrics() (*SystemMetrics, error) {
 
 	netIO, err := net.IOCounters(false)
 	if err != nil {
-		return nil, err
+		netIO = []net.IOCountersStat{}
 	}
 
 	var netMetrics NetMetrics
@@ -110,7 +135,7 @@ func (s *MonitorService) CollectMetrics() (*SystemMetrics, error) {
 	return &SystemMetrics{
 		CPU: CPUMetrics{
 			Overall: overallPct,
-			Cores:   cpuPercent,
+			Cores:   s.getCachedCores(),
 		},
 		Memory: MemoryMetrics{
 			Total:     v.Total,

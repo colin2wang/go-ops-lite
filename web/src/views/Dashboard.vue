@@ -6,7 +6,7 @@
           <template #header>
             <div class="card-header">
               <el-icon><Cpu /></el-icon>
-              <span>CPU 使用率</span>
+              <span>{{ t('dashboard.cpu') }}</span>
             </div>
           </template>
           <div class="metric-value">
@@ -17,7 +17,7 @@
             />
           </div>
           <div class="metric-detail" v-if="metrics.cpu?.cores">
-            核心数: {{ metrics.cpu.cores.length }}
+            {{ t('dashboard.cores') }}: {{ metrics.cpu.cores.length }}
           </div>
         </el-card>
       </el-col>
@@ -26,7 +26,7 @@
           <template #header>
             <div class="card-header">
               <el-icon><Coin /></el-icon>
-              <span>内存使用率</span>
+              <span>{{ t('dashboard.memory') }}</span>
             </div>
           </template>
           <div class="metric-value">
@@ -46,7 +46,7 @@
           <template #header>
             <div class="card-header">
               <el-icon><Coin /></el-icon>
-              <span>磁盘使用率</span>
+              <span>{{ t('dashboard.disk') }}</span>
             </div>
           </template>
           <div class="metric-value">
@@ -66,7 +66,7 @@
           <template #header>
             <div class="card-header">
               <el-icon><Connection /></el-icon>
-              <span>网络流量</span>
+              <span>{{ t('dashboard.network') }}</span>
             </div>
           </template>
           <div class="network-stats">
@@ -89,32 +89,32 @@
           <template #header>
             <div class="card-header">
               <el-icon><List /></el-icon>
-              <span>最近部署记录</span>
+              <span>{{ t('dashboard.recentDeploy') }}</span>
             </div>
           </template>
           <el-table :data="deployHistory" stripe style="width: 100%">
             <el-table-column prop="id" label="ID" width="80" />
-            <el-table-column prop="type" label="类型" width="100">
+            <el-table-column :label="t('dashboard.type')" width="100">
               <template #default="{ row }">
                 <el-tag :type="row.type === 'jar' ? 'primary' : 'success'">
-                  {{ row.type === 'jar' ? 'JAR 部署' : '静态资源' }}
+                  {{ row.type === 'jar' ? t('dashboard.jarDeploy') : t('dashboard.staticDeploy') }}
                 </el-tag>
               </template>
             </el-table-column>
-            <el-table-column prop="name" label="名称" />
-            <el-table-column prop="status" label="状态" width="100">
+            <el-table-column prop="name" :label="t('dashboard.name')" />
+            <el-table-column :label="t('dashboard.status')" width="100">
               <template #default="{ row }">
                 <el-tag :type="getStatusType(row.status)">
                   {{ getStatusText(row.status) }}
                 </el-tag>
               </template>
             </el-table-column>
-            <el-table-column prop="created_at" label="时间" width="180">
+            <el-table-column prop="created_at" :label="t('dashboard.time')" width="180">
               <template #default="{ row }">
                 {{ formatDate(row.created_at) }}
               </template>
             </el-table-column>
-            <el-table-column label="操作" width="100">
+            <el-table-column :label="t('common.操作')" width="100">
               <template #default="{ row }">
                 <el-button
                   type="primary"
@@ -122,7 +122,7 @@
                   :disabled="row.status !== 'success'"
                   @click="handleRollback(row.id)"
                 >
-                  回滚
+                  {{ t('dashboard.rollback') }}
                 </el-button>
               </template>
             </el-table-column>
@@ -135,9 +135,11 @@
 
 <script setup>
 import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { systemApi, deployApi } from '../api'
 
+const { t } = useI18n()
 const metrics = ref({})
 const deployHistory = ref([])
 let ws = null
@@ -165,7 +167,7 @@ const formatBytes = (bytes) => {
 
 const formatDate = (dateStr) => {
   if (!dateStr) return '-'
-  return new Date(dateStr).toLocaleString('zh-CN')
+  return new Date(dateStr).toLocaleString()
 }
 
 const getStatusType = (status) => {
@@ -174,7 +176,7 @@ const getStatusType = (status) => {
 }
 
 const getStatusText = (status) => {
-  const map = { success: '成功', failed: '失败', running: '进行中' }
+  const map = { success: t('dashboard.success'), failed: t('dashboard.failed'), running: t('dashboard.running') }
   return map[status] || status
 }
 
@@ -201,15 +203,15 @@ const loadHistory = async () => {
 
 const handleRollback = async (id) => {
   try {
-    await ElMessageBox.confirm('确定要回滚到此版本吗？', '确认回滚', {
+    await ElMessageBox.confirm(t('dashboard.confirmRollback'), t('common.confirm'), {
       type: 'warning'
     })
     await deployApi.rollback(id)
-    ElMessage.success('回滚成功')
+    ElMessage.success(t('common.success'))
     loadHistory()
   } catch (e) {
     if (e !== 'cancel') {
-      ElMessage.error('回滚失败')
+      ElMessage.error(t('common.error'))
     }
   }
 }

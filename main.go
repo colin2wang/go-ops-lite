@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"os"
@@ -12,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/gin-gonic/gin"
 	"go-ops-lite/internal/api"
 	"go-ops-lite/internal/auth"
 	"go-ops-lite/internal/config"
@@ -45,6 +47,8 @@ func main() {
 
 	fmt.Printf("[INFO] Admin Password: %s\n", adminPassword)
 	fmt.Println("[INFO] Starting OpsLite server...")
+
+	initFileLogger(cfg.Deploy.LogDir)
 
 	db, err := database.New(cfg.Database.Path)
 	if err != nil {
@@ -108,40 +112,59 @@ func main() {
 	fmt.Println("[INFO] Server stopped")
 }
 
-func setupStaticFiles(router *api.Router) {
-	if serveEmbeddedFiles(router.Handler()) {
+func initFileLogger(logDir string) {
+	if logDir == "" {
+		logDir = "logs"
+	}
+
+	if err := os.MkdirAll(logDir, 0755); err != nil {
+		log.Printf("[WARN] Failed to create log dir: %v", err)
 		return
 	}
 
+	logFile := filepath.Join(logDir, fmt.Sprintf("opslite_%s.log", time.Now().Format("2006-01-02")))
+	f, err := os.OpenFile(logFile, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
+	if err != nil {
+		log.Printf("[WARN] Failed to open log file: %v", err)
+		return
+	}
+
+	multiWriter := io.MultiWriter(os.Stdout, f)
+	log.SetOutput(multiWriter)
+	log.Printf("[INFO] Log file: %s", logFile)
+}
+
+func setupStaticFiles(router *api.Router) {
+	serveEmbeddedFiles(router.Engine())
+
 	absPath, err := filepath.Abs("web/dist")
 	if err != nil {
-		log.Printf("[WARN] Failed to get web dist path: %v", err)
 		return
 	}
 
 	if _, err := os.Stat(absPath); os.IsNotExist(err) {
-		log.Printf("[WARN] Web dist directory not found at: %s", absPath)
 		return
 	}
 
 	log.Printf("[INFO] Serving web files from: %s", absPath)
 	fileServer := http.FileServer(http.Dir(absPath))
 
-	router.Handler().(*http.ServeMux).HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		path := r.URL.Path
+	router.Engine().NoRoute(func(c *gin.Context) {
+		path := c.Request.URL.Path
 		if path == "/" {
 			path = "/index.html"
 		}
 
 		if strings.HasPrefix(path, "/api") {
+			c.Status(http.StatusNotFound)
 			return
 		}
 
 		fullPath := filepath.Join(absPath, path)
 		if _, err := os.Stat(fullPath); os.IsNotExist(err) {
-			r.URL.Path = "/"
+			c.Request.URL.Path = "/"
 		}
 
-		fileServer.ServeHTTP(w, r)
+		fileServer.ServeHTTP(c.Writer, c.Request)
 	})
 }

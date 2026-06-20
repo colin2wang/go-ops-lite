@@ -73,6 +73,12 @@ The server prints a random admin password on startup:
 
 Open `http://localhost:8080` and login with the password from the console.
 
+## Screenshots
+
+![Login](docs/images/001.png)
+
+![Dashboard](docs/images/002.png)
+
 ## Project Structure
 
 ```

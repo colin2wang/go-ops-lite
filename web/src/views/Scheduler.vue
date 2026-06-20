@@ -3,67 +3,67 @@
     <el-card>
       <template #header>
         <div class="card-header">
-          <span>定时任务管理</span>
+          <span>{{ t('scheduler.title') }}</span>
           <el-button type="primary" @click="showCreateDialog">
-            <el-icon><Plus /></el-icon> 新建任务
+            <el-icon><Plus /></el-icon> {{ t('scheduler.newTask') }}
           </el-button>
         </div>
       </template>
 
       <el-table :data="tasks" stripe style="width: 100%">
         <el-table-column prop="id" label="ID" width="80" />
-        <el-table-column prop="name" label="任务名称" />
-        <el-table-column prop="cron_expr" label="Cron 表达式" width="150" />
-        <el-table-column prop="type" label="类型" width="120">
+        <el-table-column prop="name" :label="t('scheduler.taskName')" />
+        <el-table-column prop="cron_expr" :label="t('scheduler.cronExpr')" width="150" />
+        <el-table-column prop="type" :label="t('scheduler.taskType')" width="120">
           <template #default="{ row }">
             <el-tag :type="getTypeTag(row.type)">{{ getTypeName(row.type) }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="状态" width="100">
+        <el-table-column :label="t('scheduler.enabled')" width="100">
           <template #default="{ row }">
             <el-switch v-model="row.enabled" @change="handleToggle(row)" />
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="180">
+        <el-table-column :label="t('common.操作')" width="180">
           <template #default="{ row }">
-            <el-button type="primary" link @click="handleRun(row)">立即执行</el-button>
-            <el-button type="warning" link @click="showEditDialog(row)">编辑</el-button>
-            <el-button type="danger" link @click="handleDelete(row)">删除</el-button>
+            <el-button type="primary" link @click="handleRun(row)">{{ t('scheduler.runNow') }}</el-button>
+            <el-button type="warning" link @click="showEditDialog(row)">{{ t('common.edit') }}</el-button>
+            <el-button type="danger" link @click="handleDelete(row)">{{ t('common.delete') }}</el-button>
           </template>
         </el-table-column>
       </el-table>
     </el-card>
 
-    <el-dialog v-model="dialogVisible" :title="isEdit ? '编辑任务' : '新建任务'" width="500px">
+    <el-dialog v-model="dialogVisible" :title="isEdit ? t('common.edit') : t('scheduler.newTask')" width="500px">
       <el-form :model="form" label-width="100px">
-        <el-form-item label="任务名称">
-          <el-input v-model="form.name" placeholder="任务名称" />
+        <el-form-item :label="t('scheduler.taskName')">
+          <el-input v-model="form.name" :placeholder="t('scheduler.taskName')" />
         </el-form-item>
-        <el-form-item label="Cron 表达式">
+        <el-form-item :label="t('scheduler.cronExpr')">
           <el-input v-model="form.cron_expr" placeholder="*/5 * * * * *" />
           <div class="cron-tip">
             <el-text type="info" size="small">
-              格式：秒 分 时 日 月 周（例如：0 0 2 * * * 表示每天凌晨2点）
+              {{ t('scheduler.cronTip') }}
             </el-text>
           </div>
         </el-form-item>
-        <el-form-item label="任务类型">
-          <el-select v-model="form.type" placeholder="选择类型">
-            <el-option label="重启服务" value="restart" />
-            <el-option label="备份" value="backup" />
-            <el-option label="执行 DSL" value="deploy" />
+        <el-form-item :label="t('scheduler.taskType')">
+          <el-select v-model="form.type">
+            <el-option :label="t('scheduler.restartService')" value="restart" />
+            <el-option :label="t('scheduler.backup')" value="backup" />
+            <el-option :label="t('scheduler.executeDsl')" value="deploy" />
           </el-select>
         </el-form-item>
-        <el-form-item label="配置 (JSON)">
+        <el-form-item :label="t('scheduler.config')">
           <el-input v-model="form.config" type="textarea" :rows="4" placeholder='{"service": "nginx"}' />
         </el-form-item>
-        <el-form-item label="启用">
+        <el-form-item :label="t('scheduler.enabled')">
           <el-switch v-model="form.enabled" />
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="dialogVisible = false">取消</el-button>
-        <el-button type="primary" @click="handleSave" :loading="saving">保存</el-button>
+        <el-button @click="dialogVisible = false">{{ t('common.cancel') }}</el-button>
+        <el-button type="primary" @click="handleSave" :loading="saving">{{ t('common.save') }}</el-button>
       </template>
     </el-dialog>
   </div>
@@ -71,9 +71,11 @@
 
 <script setup>
 import { ref, onMounted } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import api from '../api'
 
+const { t } = useI18n()
 const tasks = ref([])
 const dialogVisible = ref(false)
 const isEdit = ref(false)
@@ -122,7 +124,7 @@ const showEditDialog = (task) => {
 
 const handleSave = async () => {
   if (!form.value.name || !form.value.cron_expr) {
-    ElMessage.warning('请填写必要字段')
+    ElMessage.warning(t('dsl.enterName'))
     return
   }
 
@@ -133,11 +135,11 @@ const handleSave = async () => {
     } else {
       await api.post('/scheduler/create', form.value)
     }
-    ElMessage.success('保存成功')
+    ElMessage.success(t('common.success'))
     dialogVisible.value = false
     loadTasks()
   } catch (e) {
-    ElMessage.error('保存失败')
+    ElMessage.error(t('common.error'))
   } finally {
     saving.value = false
   }
@@ -145,15 +147,15 @@ const handleSave = async () => {
 
 const handleDelete = async (task) => {
   try {
-    await ElMessageBox.confirm(`确定要删除任务 "${task.name}" 吗？`, '确认删除', {
+    await ElMessageBox.confirm(t('scheduler.confirmDelete'), t('common.confirm'), {
       type: 'warning'
     })
     await api.delete(`/scheduler/${task.id}`)
-    ElMessage.success('删除成功')
+    ElMessage.success(t('scheduler.deleted'))
     loadTasks()
   } catch (e) {
     if (e !== 'cancel') {
-      ElMessage.error('删除失败')
+      ElMessage.error(t('common.error'))
     }
   }
 }
@@ -161,9 +163,9 @@ const handleDelete = async (task) => {
 const handleRun = async (task) => {
   try {
     await api.post(`/scheduler/${task.id}/run`)
-    ElMessage.success('任务已触发')
+    ElMessage.success(t('scheduler.taskTriggered'))
   } catch (e) {
-    ElMessage.error('触发失败')
+    ElMessage.error(t('common.error'))
   }
 }
 
@@ -173,10 +175,10 @@ const handleToggle = async (task) => {
       ...task,
       enabled: task.enabled
     })
-    ElMessage.success(task.enabled ? '已启用' : '已禁用')
+    ElMessage.success(task.enabled ? t('scheduler.enabledMsg') : t('scheduler.disabledMsg'))
   } catch (e) {
     task.enabled = !task.enabled
-    ElMessage.error('操作失败')
+    ElMessage.error(t('common.error'))
   }
 }
 
@@ -186,7 +188,7 @@ const getTypeTag = (type) => {
 }
 
 const getTypeName = (type) => {
-  const map = { restart: '重启服务', backup: '备份', deploy: '执行DSL' }
+  const map = { restart: t('scheduler.restartService'), backup: t('scheduler.backup'), deploy: t('scheduler.executeDsl') }
   return map[type] || type
 }
 

@@ -100,6 +100,10 @@ func (r *Router) Handler() http.Handler {
 	return r.engine
 }
 
+func (r *Router) Engine() *gin.Engine {
+	return r.engine
+}
+
 func corsMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		c.Header("Access-Control-Allow-Origin", "*")

@@ -16,7 +16,12 @@ export default {
     noData: '暂无数据',
    操作: '操作',
     back: '返回',
-    refresh: '刷新'
+    refresh: '刷新',
+    fullscreen: '全屏',
+    exitFullscreen: '退出全屏',
+    copy: '复制',
+    copied: '已复制',
+    export: '导出'
   },
   login: {
     title: 'OpsLite',
@@ -101,7 +106,13 @@ export default {
     historyLogs: '部署历史日志',
     viewLogs: '查看日志',
     deployHistory: '部署历史',
-    deployType: '部署类型'
+    deployType: '部署类型',
+    formMode: '表单',
+    dslMode: 'DSL',
+    formToDSL: '表单 → DSL',
+    dslToForm: 'DSL → 表单',
+    dslParsed: 'DSL 已解析为表单',
+    dslParseFailed: 'DSL 解析失败'
   },
   dsl: {
     title: 'DSL 配置',
@@ -135,7 +146,11 @@ export default {
     enabled: '启用',
     restartService: '重启服务',
     backup: '备份',
-    executeDsl: '执行 DSL',
+    executeDsl: '执行部署',
+    selectDeploy: '选择部署配置',
+    deployConfig: '部署配置',
+    selectDeployConfig: '请选择部署配置',
+    enterNameAndCron: '请输入任务名称和 Cron 表达式',
     runNow: '立即执行',
     edit: '编辑',
     delete: '删除',

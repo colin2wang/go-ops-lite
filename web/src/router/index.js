@@ -25,12 +25,6 @@ const routes = [
         meta: { title: '部署管理', icon: 'Upload' }
       },
       {
-        path: 'dsl',
-        name: 'DSL',
-        component: () => import('../views/DSL.vue'),
-        meta: { title: 'DSL 配置', icon: 'Document' }
-      },
-      {
         path: 'scheduler',
         name: 'Scheduler',
         component: () => import('../views/Scheduler.vue'),

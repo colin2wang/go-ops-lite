@@ -12,7 +12,6 @@ type Router struct {
 	deployHandler       *DeployHandler
 	deployConfigHandler *DeployConfigHandler
 	monitorHandler      *MonitorHandler
-	dslHandler          *DSLHandler
 	systemHandler       *SystemHandler
 	schedulerHandler    *SchedulerHandler
 }
@@ -22,7 +21,6 @@ func NewRouter(
 	deployHandler *DeployHandler,
 	deployConfigHandler *DeployConfigHandler,
 	monitorHandler *MonitorHandler,
-	dslHandler *DSLHandler,
 	systemHandler *SystemHandler,
 	schedulerHandler *SchedulerHandler,
 ) *Router {
@@ -37,7 +35,6 @@ func NewRouter(
 		deployHandler:       deployHandler,
 		deployConfigHandler: deployConfigHandler,
 		monitorHandler:      monitorHandler,
-		dslHandler:          dslHandler,
 		systemHandler:       systemHandler,
 		schedulerHandler:    schedulerHandler,
 	}
@@ -82,14 +79,9 @@ func (r *Router) Setup() {
 				configs.POST("", r.deployConfigHandler.Create)
 				configs.PUT("/:id", r.deployConfigHandler.Update)
 				configs.DELETE("/:id", r.deployConfigHandler.Delete)
-			}
-
-			dsl := protected.Group("/dsl")
-			{
-				dsl.GET("/list", r.dslHandler.List)
-				dsl.POST("/save", r.dslHandler.Save)
-				dsl.POST("/execute/:id", r.dslHandler.Execute)
-				dsl.DELETE("/:id", r.dslHandler.Delete)
+				configs.POST("/:id/execute", r.deployConfigHandler.Execute)
+				configs.POST("/:id/to-dsl", r.deployConfigHandler.ToDSL)
+				configs.POST("/from-dsl", r.deployConfigHandler.FromDSL)
 			}
 
 			scheduler := protected.Group("/scheduler")
@@ -104,6 +96,7 @@ func (r *Router) Setup() {
 		}
 
 		v1.GET("/system/metrics", r.monitorHandler.StreamMetricsWithAuth)
+		v1.GET("/system/metrics/history", r.monitorHandler.GetMetricsHistory)
 	}
 
 	r.engine.GET("/api/v1/logs/stream/:task_id", r.deployHandler.StreamLogs)

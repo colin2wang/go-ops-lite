@@ -1,6 +1,7 @@
 package service
 
 import (
+	"log"
 	"sync"
 	"time"
 
@@ -8,6 +9,7 @@ import (
 	"github.com/shirou/gopsutil/v3/disk"
 	"github.com/shirou/gopsutil/v3/mem"
 	"github.com/shirou/gopsutil/v3/net"
+	"go-ops-lite/internal/database"
 )
 
 type SystemMetrics struct {
@@ -49,14 +51,82 @@ type NetMetrics struct {
 }
 
 type MonitorService struct {
+	db          *database.DB
 	mu          sync.RWMutex
 	cachedCores []float64
+	running     bool
+	stopCh      chan struct{}
 }
 
-func NewMonitorService() *MonitorService {
-	s := &MonitorService{}
+func NewMonitorService(db *database.DB) *MonitorService {
+	s := &MonitorService{
+		db:     db,
+		stopCh: make(chan struct{}),
+	}
 	go s.collectCoresLoop()
 	return s
+}
+
+func (s *MonitorService) Start() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.running {
+		return
+	}
+	s.running = true
+	go s.metricsSamplingLoop()
+	log.Println("[INFO] Monitor metrics sampling started")
+}
+
+func (s *MonitorService) Stop() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.running {
+		return
+	}
+	s.running = false
+	close(s.stopCh)
+	log.Println("[INFO] Monitor metrics sampling stopped")
+}
+
+func (s *MonitorService) metricsSamplingLoop() {
+	ticker := time.NewTicker(1 * time.Minute)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-s.stopCh:
+			return
+		case <-ticker.C:
+			s.sampleAndSaveMetrics()
+		}
+	}
+}
+
+func (s *MonitorService) sampleAndSaveMetrics() {
+	metrics, err := s.CollectMetrics()
+	if err != nil {
+		return
+	}
+
+	var diskUsage float64
+	if len(metrics.Disk.Partitions) > 0 {
+		diskUsage = metrics.Disk.Partitions[0].UsedPct
+	}
+
+	if err := s.db.SaveMetrics(
+		metrics.CPU.Overall,
+		metrics.Memory.UsedPct,
+		diskUsage,
+		int64(metrics.Net.BytesSent),
+		int64(metrics.Net.BytesRecv),
+	); err != nil {
+		log.Printf("[ERROR] Failed to save metrics: %v", err)
+	}
+}
+
+func (s *MonitorService) GetMetricsHistory(hours int) ([]map[string]interface{}, error) {
+	return s.db.GetMetricsHistory(hours)
 }
 
 func (s *MonitorService) collectCoresLoop() {

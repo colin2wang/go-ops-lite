@@ -19,6 +19,12 @@
             <el-tag :type="getTypeTag(row.type)">{{ getTypeName(row.type) }}</el-tag>
           </template>
         </el-table-column>
+        <el-table-column :label="t('scheduler.deployConfig')" width="180">
+          <template #default="{ row }">
+            <span v-if="row.type === 'deploy'">{{ getDeployConfigName(row.config) }}</span>
+            <span v-else>-</span>
+          </template>
+        </el-table-column>
         <el-table-column :label="t('scheduler.enabled')" width="100">
           <template #default="{ row }">
             <el-switch v-model="row.enabled" @change="handleToggle(row)" />
@@ -35,7 +41,7 @@
     </el-card>
 
     <el-dialog v-model="dialogVisible" :title="isEdit ? t('common.edit') : t('scheduler.newTask')" width="500px">
-      <el-form :model="form" label-width="100px">
+      <el-form :model="form" label-width="120px">
         <el-form-item :label="t('scheduler.taskName')">
           <el-input v-model="form.name" :placeholder="t('scheduler.taskName')" />
         </el-form-item>
@@ -48,10 +54,23 @@
           </div>
         </el-form-item>
         <el-form-item :label="t('scheduler.taskType')">
-          <el-select v-model="form.type">
+          <el-select v-model="form.type" @change="handleTypeChange">
+            <el-option :label="t('scheduler.selectDeploy')" value="deploy" />
             <el-option :label="t('scheduler.restartService')" value="restart" />
             <el-option :label="t('scheduler.backup')" value="backup" />
-            <el-option :label="t('scheduler.executeDsl')" value="deploy" />
+          </el-select>
+        </el-form-item>
+        <el-form-item v-if="form.type === 'deploy'" :label="t('scheduler.deployConfig')">
+          <el-select v-model="selectedDeployConfigId" :placeholder="t('scheduler.selectDeployConfig')" style="width: 100%">
+            <el-option
+              v-for="config in deployConfigs"
+              :key="config.id"
+              :label="config.name"
+              :value="config.id"
+            >
+              <span>{{ config.name }}</span>
+              <el-tag size="small" style="margin-left: 8px;">{{ config.type }}</el-tag>
+            </el-option>
           </el-select>
         </el-form-item>
         <el-form-item :label="t('scheduler.config')">
@@ -70,24 +89,36 @@
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, watch, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import api from '../api'
+import api, { deployConfigApi } from '../api'
 
 const { t } = useI18n()
 const tasks = ref([])
+const deployConfigs = ref([])
 const dialogVisible = ref(false)
 const isEdit = ref(false)
 const saving = ref(false)
 const currentId = ref(null)
+const selectedDeployConfigId = ref(null)
 
 const form = ref({
   name: '',
   cron_expr: '',
-  type: 'restart',
+  type: 'deploy',
   config: '{}',
   enabled: true
+})
+
+watch(selectedDeployConfigId, (id) => {
+  if (id && form.value.type === 'deploy') {
+    form.value.config = JSON.stringify({ deploy_config_id: id })
+    const config = deployConfigs.value.find(c => c.id === id)
+    if (config && !form.value.name) {
+      form.value.name = config.name
+    }
+  }
 })
 
 const loadTasks = async () => {
@@ -96,13 +127,39 @@ const loadTasks = async () => {
   } catch (e) {}
 }
 
+const loadDeployConfigs = async () => {
+  try {
+    deployConfigs.value = await deployConfigApi.list() || []
+  } catch (e) {}
+}
+
+const getDeployConfigName = (configStr) => {
+  try {
+    const config = JSON.parse(configStr)
+    const deployConfig = deployConfigs.value.find(c => c.id === config.deploy_config_id)
+    return deployConfig ? deployConfig.name : `#${config.deploy_config_id}`
+  } catch {
+    return '-'
+  }
+}
+
+const handleTypeChange = () => {
+  if (form.value.type === 'deploy') {
+    selectedDeployConfigId.value = null
+    form.value.config = '{}'
+  } else {
+    selectedDeployConfigId.value = null
+  }
+}
+
 const showCreateDialog = () => {
   isEdit.value = false
   currentId.value = null
+  selectedDeployConfigId.value = null
   form.value = {
     name: '',
     cron_expr: '',
-    type: 'restart',
+    type: 'deploy',
     config: '{}',
     enabled: true
   }
@@ -112,6 +169,16 @@ const showCreateDialog = () => {
 const showEditDialog = (task) => {
   isEdit.value = true
   currentId.value = task.id
+
+  let deployConfigId = null
+  if (task.type === 'deploy') {
+    try {
+      const config = JSON.parse(task.config)
+      deployConfigId = config.deploy_config_id || null
+    } catch {}
+  }
+
+  selectedDeployConfigId.value = deployConfigId
   form.value = {
     name: task.name,
     cron_expr: task.cron_expr,
@@ -124,7 +191,12 @@ const showEditDialog = (task) => {
 
 const handleSave = async () => {
   if (!form.value.name || !form.value.cron_expr) {
-    ElMessage.warning(t('dsl.enterName'))
+    ElMessage.warning(t('scheduler.enterNameAndCron'))
+    return
+  }
+
+  if (form.value.type === 'deploy' && !selectedDeployConfigId.value) {
+    ElMessage.warning(t('scheduler.selectDeployConfig'))
     return
   }
 
@@ -194,6 +266,7 @@ const getTypeName = (type) => {
 
 onMounted(() => {
   loadTasks()
+  loadDeployConfigs()
 })
 </script>
 

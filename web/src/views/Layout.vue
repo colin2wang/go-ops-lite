@@ -77,7 +77,6 @@ const currentPath = computed(() => route.path)
 const menuItems = [
   { path: '/dashboard', titleKey: 'menu.dashboard', icon: 'Monitor' },
   { path: '/deploy', titleKey: 'menu.deploy', icon: 'Upload' },
-  { path: '/dsl', titleKey: 'menu.dsl', icon: 'Document' },
   { path: '/scheduler', titleKey: 'menu.scheduler', icon: 'Timer' },
   { path: '/system', titleKey: 'menu.system', icon: 'Setting' }
 ]

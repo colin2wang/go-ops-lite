@@ -63,13 +63,10 @@ export const deployConfigApi = {
   get: (id) => api.get(`/deploy/configs/${id}`),
   create: (data) => api.post('/deploy/configs', data),
   update: (id, data) => api.put(`/deploy/configs/${id}`, data),
-  delete: (id) => api.delete(`/deploy/configs/${id}`)
-}
-
-export const dslApi = {
-  list: () => api.get('/dsl/list'),
-  save: (data) => api.post('/dsl/save', data),
-  execute: (id) => api.post(`/dsl/execute/${id}`)
+  delete: (id) => api.delete(`/deploy/configs/${id}`),
+  execute: (id) => api.post(`/deploy/configs/${id}/execute`),
+  toDSL: (id) => api.post(`/deploy/configs/${id}/to-dsl`),
+  fromDSL: (dslContent) => api.post('/deploy/configs/from-dsl', { dsl_content: dslContent })
 }
 
 export default api

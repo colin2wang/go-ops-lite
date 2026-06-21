@@ -2,6 +2,7 @@ package api
 
 import (
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -80,4 +81,21 @@ func (h *MonitorHandler) StreamMetricsWithAuth(c *gin.Context) {
 			return
 		}
 	}
+}
+
+func (h *MonitorHandler) GetMetricsHistory(c *gin.Context) {
+	hours := 1
+	if h := c.Query("hours"); h != "" {
+		if val, err := strconv.Atoi(h); err == nil && val > 0 {
+			hours = val
+		}
+	}
+
+	metrics, err := h.monitorService.GetMetricsHistory(hours)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"metrics": metrics})
 }

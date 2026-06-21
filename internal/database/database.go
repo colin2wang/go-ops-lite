@@ -3,6 +3,7 @@ package database
 import (
 	"database/sql"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 
@@ -90,8 +91,18 @@ func (db *DB) migrate() error {
 			stop_cmd TEXT NOT NULL DEFAULT '',
 			health_check_url TEXT NOT NULL DEFAULT '',
 			config_content TEXT NOT NULL DEFAULT '',
+			dsl_content TEXT NOT NULL DEFAULT '',
 			created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
 			updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+		)`,
+		`CREATE TABLE IF NOT EXISTS metrics_history (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			cpu_usage REAL,
+			mem_usage REAL,
+			disk_usage REAL,
+			net_sent INTEGER,
+			net_recv INTEGER,
+			created_at DATETIME DEFAULT CURRENT_TIMESTAMP
 		)`,
 	}
 
@@ -101,9 +112,103 @@ func (db *DB) migrate() error {
 		}
 	}
 
+	db.conn.Exec("ALTER TABLE deploy_configs ADD COLUMN dsl_content TEXT NOT NULL DEFAULT ''")
+
 	return nil
 }
 
 func (db *DB) GetConn() *sql.DB {
 	return db.conn
+}
+
+func (db *DB) SaveMetrics(cpuUsage, memUsage, diskUsage float64, netSent, netRecv int64) error {
+	_, err := db.conn.Exec(
+		"INSERT INTO metrics_history (cpu_usage, mem_usage, disk_usage, net_sent, net_recv) VALUES (?, ?, ?, ?, ?)",
+		cpuUsage, memUsage, diskUsage, netSent, netRecv,
+	)
+	return err
+}
+
+func (db *DB) GetMetricsHistory(hours int) ([]map[string]interface{}, error) {
+	query := `SELECT cpu_usage, mem_usage, disk_usage, net_sent, net_recv, created_at 
+			  FROM metrics_history 
+			  WHERE created_at > datetime('now', ?) 
+			  ORDER BY created_at ASC`
+
+	rows, err := db.conn.Query(query, fmt.Sprintf("-%d hours", hours))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var results []map[string]interface{}
+	for rows.Next() {
+		var cpu, mem, disk float64
+		var netSent, netRecv int64
+		var createdAt string
+		if err := rows.Scan(&cpu, &mem, &disk, &netSent, &netRecv, &createdAt); err != nil {
+			continue
+		}
+		results = append(results, map[string]interface{}{
+			"cpu_usage":  cpu,
+			"mem_usage":  mem,
+			"disk_usage": disk,
+			"net_sent":   netSent,
+			"net_recv":   netRecv,
+			"created_at": createdAt,
+		})
+	}
+	return results, nil
+}
+
+func (db *DB) CleanupOldTaskLogs(keepDays int) (int64, error) {
+	result, err := db.conn.Exec(
+		"DELETE FROM task_logs WHERE created_at < datetime('now', ?)",
+		fmt.Sprintf("-%d days", keepDays),
+	)
+	if err != nil {
+		return 0, fmt.Errorf("failed to cleanup task_logs: %w", err)
+	}
+	return result.RowsAffected()
+}
+
+func (db *DB) CleanupOldDeployHistory(keepDays int) (int64, error) {
+	result, err := db.conn.Exec(
+		"DELETE FROM deploy_history WHERE created_at < datetime('now', ?)",
+		fmt.Sprintf("-%d days", keepDays),
+	)
+	if err != nil {
+		return 0, fmt.Errorf("failed to cleanup deploy_history: %w", err)
+	}
+	return result.RowsAffected()
+}
+
+func (db *DB) CleanupOldDeployBackups(backupDir string, keepCount int) (int, error) {
+	if keepCount <= 0 {
+		keepCount = 5
+	}
+
+	entries, err := os.ReadDir(backupDir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return 0, nil
+		}
+		return 0, fmt.Errorf("failed to read backup dir: %w", err)
+	}
+
+	if len(entries) <= keepCount {
+		return 0, nil
+	}
+
+	removed := 0
+	for i := 0; i < len(entries)-keepCount; i++ {
+		path := filepath.Join(backupDir, entries[i].Name())
+		if err := os.RemoveAll(path); err != nil {
+			log.Printf("[WARN] Failed to remove old backup: %s: %v", path, err)
+			continue
+		}
+		removed++
+	}
+
+	return removed, nil
 }

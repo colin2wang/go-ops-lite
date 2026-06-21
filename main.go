@@ -34,17 +34,38 @@ func main() {
 		log.Fatalf("Failed to load config: %v", err)
 	}
 
-	jwtSecret := cfg.JWT.Secret
-	if jwtSecret == "" {
-		jwtSecret, err = auth.GenerateRandomPassword()
-		if err != nil {
-			log.Fatalf("Failed to generate JWT secret: %v", err)
-		}
+	dataDir := filepath.Dir(cfg.Database.Path)
+	secretStore, err := auth.NewSecretStore(dataDir)
+	if err != nil {
+		log.Fatalf("Failed to create secret store: %v", err)
 	}
 
-	adminPassword, err := auth.GenerateRandomPassword()
-	if err != nil {
-		log.Fatalf("Failed to generate admin password: %v", err)
+	existingSecrets, _ := secretStore.Load()
+
+	jwtSecret := cfg.JWT.Secret
+	adminPassword := ""
+
+	if existingSecrets != nil && existingSecrets.JWTSecret != "" && existingSecrets.AdminPassword != "" {
+		jwtSecret = existingSecrets.JWTSecret
+		adminPassword = existingSecrets.AdminPassword
+		fmt.Println("[INFO] Loaded existing secrets from disk")
+	} else {
+		if jwtSecret == "" {
+			jwtSecret, err = auth.GenerateRandomPassword()
+			if err != nil {
+				log.Fatalf("Failed to generate JWT secret: %v", err)
+			}
+		}
+		adminPassword, err = auth.GenerateRandomPassword()
+		if err != nil {
+			log.Fatalf("Failed to generate admin password: %v", err)
+		}
+		if err := secretStore.Save(&auth.Secrets{
+			JWTSecret:     jwtSecret,
+			AdminPassword: adminPassword,
+		}); err != nil {
+			log.Fatalf("Failed to save secrets: %v", err)
+		}
 	}
 
 	fmt.Printf("[INFO] Admin Password: %s\n", adminPassword)
@@ -64,22 +85,27 @@ func main() {
 
 	deployService := service.NewDeployService(cfg.Deploy.WorkDir, cfg.Deploy.BackupDir, db)
 	deployConfigService := service.NewDeployConfigService(db)
-	monitorService := service.NewMonitorService()
-	dslService := service.NewDSLService(deployService, db)
+	monitorService := service.NewMonitorService(db)
+	monitorService.Start()
+	defer monitorService.Stop()
+	dslExecutor := service.NewDSLExecutor(deployService)
 	systemService := service.NewSystemService()
-	schedulerService := service.NewSchedulerService(db)
+	schedulerService := service.NewSchedulerService(db, dslExecutor)
 	schedulerService.Start()
 	defer schedulerService.Stop()
+
+	cleanupService := service.NewCleanupService(db, cfg.Deploy.BackupDir, 30)
+	cleanupService.Start()
+	defer cleanupService.Stop()
 
 	authHandler := api.NewAuthHandler(adminPassword, jwtManager, rateLimiter)
 	deployHandler := api.NewDeployHandler(deployService)
 	deployConfigHandler := api.NewDeployConfigHandler(deployConfigService)
 	monitorHandler := api.NewMonitorHandler(monitorService, jwtManager)
-	dslHandler := api.NewDSLHandler(dslService)
 	systemHandler := api.NewSystemHandler(systemService)
 	schedulerHandler := api.NewSchedulerHandler(schedulerService)
 
-	router := api.NewRouter(authHandler, deployHandler, deployConfigHandler, monitorHandler, dslHandler, systemHandler, schedulerHandler)
+	router := api.NewRouter(authHandler, deployHandler, deployConfigHandler, monitorHandler, systemHandler, schedulerHandler)
 	router.Setup()
 
 	setupStaticFiles(router)

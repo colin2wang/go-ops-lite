@@ -16,7 +16,12 @@ export default {
     noData: 'No data',
    操作: 'Actions',
     back: 'Back',
-    refresh: 'Refresh'
+    refresh: 'Refresh',
+    fullscreen: 'Fullscreen',
+    exitFullscreen: 'Exit Fullscreen',
+    copy: 'Copy',
+    copied: 'Copied',
+    export: 'Export'
   },
   login: {
     title: 'OpsLite',
@@ -101,7 +106,13 @@ export default {
     historyLogs: 'Deploy History Logs',
     viewLogs: 'View Logs',
     deployHistory: 'Deploy History',
-    deployType: 'Deploy Type'
+    deployType: 'Deploy Type',
+    formMode: 'Form',
+    dslMode: 'DSL',
+    formToDSL: 'Form → DSL',
+    dslToForm: 'DSL → Form',
+    dslParsed: 'DSL parsed to form',
+    dslParseFailed: 'Failed to parse DSL'
   },
   dsl: {
     title: 'DSL Config',
@@ -135,7 +146,11 @@ export default {
     enabled: 'Enabled',
     restartService: 'Restart Service',
     backup: 'Backup',
-    executeDsl: 'Execute DSL',
+    executeDsl: 'Execute Deploy',
+    selectDeploy: 'Select Deploy Config',
+    deployConfig: 'Deploy Config',
+    selectDeployConfig: 'Please select a deploy config',
+    enterNameAndCron: 'Please enter name and cron expression',
     runNow: 'Run Now',
     edit: 'Edit',
     delete: 'Delete',

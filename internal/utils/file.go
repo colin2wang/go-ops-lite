@@ -85,3 +85,14 @@ func MoveFile(src, dst string) error {
 func RemoveDir(dir string) error {
 	return os.RemoveAll(dir)
 }
+
+func WriteFile(path string, data []byte, perm os.FileMode) error {
+	if err := EnsureDir(filepath.Dir(path)); err != nil {
+		return err
+	}
+	return os.WriteFile(path, data, perm)
+}
+
+func RemoveFile(path string) error {
+	return os.Remove(path)
+}

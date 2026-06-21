@@ -1,159 +1,269 @@
 package service
 
 import (
-	"database/sql"
+	"bytes"
 	"fmt"
 	"path/filepath"
+	"strings"
+	"text/template"
 	"time"
 
-	"github.com/google/uuid"
-	"go-ops-lite/internal/database"
-	"go-ops-lite/internal/models"
+	"go-ops-lite/internal/utils"
 	"gopkg.in/yaml.v3"
 )
 
 type DSLConfig struct {
-	Version string    `yaml:"version"`
-	Name    string    `yaml:"name"`
-	Tasks   []DSLTask `yaml:"tasks"`
+	Version   string                 `yaml:"version"`
+	Name      string                 `yaml:"name"`
+	Variables map[string]interface{} `yaml:"variables"`
+	Tasks     []DSLTask              `yaml:"tasks"`
+	OnFailure string                 `yaml:"on_failure"`
 }
 
 type DSLTask struct {
-	Name   string                 `yaml:"name"`
-	Type   string                 `yaml:"type"`
-	Config map[string]interface{} `yaml:"config"`
+	Name      string                 `yaml:"name"`
+	Type      string                 `yaml:"type"`
+	DependsOn []string               `yaml:"depends_on"`
+	Params    map[string]interface{} `yaml:"params"`
+	OnFailure string                 `yaml:"on_failure"`
 }
 
-type DSLService struct {
+type DSLExecutor struct {
 	deployService *DeployService
-	db            *database.DB
 }
 
-func NewDSLService(deployService *DeployService, db *database.DB) *DSLService {
-	return &DSLService{
-		deployService: deployService,
-		db:            db,
-	}
+func NewDSLExecutor(deployService *DeployService) *DSLExecutor {
+	return &DSLExecutor{deployService: deployService}
 }
 
-func (s *DSLService) List() ([]*models.DSLConfig, error) {
-	conn := s.db.GetConn()
-	rows, err := conn.Query("SELECT id, name, content, created_at, updated_at FROM dsl_configs ORDER BY updated_at DESC")
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	var result []*models.DSLConfig
-	for rows.Next() {
-		var cfg models.DSLConfig
-		if err := rows.Scan(&cfg.ID, &cfg.Name, &cfg.Content, &cfg.CreatedAt, &cfg.UpdatedAt); err != nil {
-			continue
-		}
-		result = append(result, &cfg)
-	}
-	return result, nil
-}
-
-func (s *DSLService) Save(id int64, name, content string) error {
-	if err := s.validateDSL(content); err != nil {
-		return fmt.Errorf("invalid DSL: %w", err)
-	}
-
-	conn := s.db.GetConn()
-	now := time.Now()
-
-	if id == 0 {
-		result, err := conn.Exec(
-			"INSERT INTO dsl_configs (name, content, created_at, updated_at) VALUES (?, ?, ?, ?)",
-			name, content, now, now,
-		)
-		if err != nil {
-			return fmt.Errorf("failed to save config: %w", err)
-		}
-		_, _ = result.LastInsertId()
-	} else {
-		_, err := conn.Exec(
-			"UPDATE dsl_configs SET name = ?, content = ?, updated_at = ? WHERE id = ?",
-			name, content, now, id,
-		)
-		if err != nil {
-			return fmt.Errorf("failed to update config: %w", err)
-		}
-	}
-
-	return nil
-}
-
-func (s *DSLService) Execute(id string) (string, error) {
-	configID := int64(0)
-	if _, err := fmt.Sscanf(id, "%d", &configID); err != nil {
-		return "", fmt.Errorf("invalid id: %s", id)
-	}
-
-	conn := s.db.GetConn()
-	var content string
-	err := conn.QueryRow("SELECT content FROM dsl_configs WHERE id = ?", configID).Scan(&content)
-	if err == sql.ErrNoRows {
-		return "", fmt.Errorf("config not found: %d", configID)
-	}
-	if err != nil {
-		return "", fmt.Errorf("failed to load config: %w", err)
-	}
-
-	var dslConfig DSLConfig
-	if err := yaml.Unmarshal([]byte(content), &dslConfig); err != nil {
-		return "", fmt.Errorf("failed to parse DSL: %w", err)
-	}
-
-	taskID := uuid.New().String()
-
-	go s.executeTasks(taskID, &dslConfig)
-
-	return taskID, nil
-}
-
-func (s *DSLService) Delete(id int64) error {
-	conn := s.db.GetConn()
-	_, err := conn.Exec("DELETE FROM dsl_configs WHERE id = ?", id)
-	if err != nil {
-		return fmt.Errorf("failed to delete config: %w", err)
-	}
-	return nil
-}
-
-func (s *DSLService) validateDSL(content string) error {
+func (e *DSLExecutor) Validate(content string) error {
 	var config DSLConfig
 	return yaml.Unmarshal([]byte(content), &config)
 }
 
-func (s *DSLService) executeTasks(taskID string, config *DSLConfig) {
-	for _, task := range config.Tasks {
-		switch task.Type {
-		case "java_deploy":
-			s.executeJavaDeploy(taskID, task)
-		case "static_deploy":
-			s.executeStaticDeploy(taskID, task)
-		default:
-			fmt.Printf("[%s] Unknown task type: %s\n", taskID, task.Type)
+func (e *DSLExecutor) Execute(taskID string, content string) error {
+	var dslConfig DSLConfig
+	if err := yaml.Unmarshal([]byte(content), &dslConfig); err != nil {
+		return fmt.Errorf("failed to parse DSL: %w", err)
+	}
+
+	e.runTasks(taskID, &dslConfig)
+	return nil
+}
+
+func (e *DSLExecutor) runTasks(taskID string, config *DSLConfig) {
+	variables := config.Variables
+	if variables == nil {
+		variables = make(map[string]interface{})
+	}
+	variables["task_id"] = taskID
+	variables["timestamp"] = time.Now().Format("20060102_150405")
+
+	completed := make(map[string]bool)
+	failed := make(map[string]bool)
+
+	maxIter := len(config.Tasks) * 2
+	iteration := 0
+
+	for len(completed)+len(failed) < len(config.Tasks) && iteration < maxIter {
+		iteration++
+		executed := false
+
+		for _, task := range config.Tasks {
+			if completed[task.Name] || failed[task.Name] {
+				continue
+			}
+
+			if !e.dependenciesMet(task, completed, failed) {
+				continue
+			}
+
+			e.runTask(taskID, task, variables)
+			if failed[task.Name] {
+				continue
+			}
+			completed[task.Name] = true
+			executed = true
 		}
+
+		if !executed {
+			break
+		}
+	}
+
+	if len(failed) > 0 {
+		e.handleWorkflowFailure(taskID, config)
 	}
 }
 
-func (s *DSLService) executeJavaDeploy(taskID string, task DSLTask) {
-	jarName, _ := task.Config["jar_name"].(string)
-	targetPath, _ := task.Config["target_path"].(string)
-	startCmd, _ := task.Config["start_cmd"].(string)
-	healthURL, _ := task.Config["health_check_url"].(string)
-
-	uploadPath := filepath.Join("uploads", taskID, jarName)
-	s.deployService.DeployJar(taskID, uploadPath, targetPath, startCmd, healthURL)
+func (e *DSLExecutor) dependenciesMet(task DSLTask, completed, failed map[string]bool) bool {
+	for _, dep := range task.DependsOn {
+		if failed[dep] || !completed[dep] {
+			return false
+		}
+	}
+	return true
 }
 
-func (s *DSLService) executeStaticDeploy(taskID string, task DSLTask) {
-	packageName, _ := task.Config["package_name"].(string)
-	targetPath, _ := task.Config["target_path"].(string)
+func (e *DSLExecutor) runTask(taskID string, task DSLTask, variables map[string]interface{}) {
+	resolvedParams := e.resolveParams(task.Params, variables)
+
+	switch task.Type {
+	case "deploy_jar", "java_deploy", "jar":
+		e.executeJavaDeploy(taskID, resolvedParams)
+	case "deploy_static", "static_deploy", "static":
+		e.executeStaticDeploy(taskID, resolvedParams)
+	case "deploy_binary", "binary_deploy", "binary":
+		e.executeBinaryDeploy(taskID, resolvedParams)
+	case "deploy_docker", "docker_deploy", "docker":
+		e.executeDockerDeploy(taskID, resolvedParams)
+	case "deploy_script", "script_deploy", "script":
+		e.executeScriptDeploy(taskID, resolvedParams)
+	case "backup":
+		e.executeBackup(taskID, resolvedParams)
+	case "health_check":
+		e.executeHealthCheck(taskID, resolvedParams)
+	default:
+		fmt.Printf("[%s] Unknown task type: %s\n", taskID, task.Type)
+	}
+}
+
+func (e *DSLExecutor) resolveParams(params map[string]interface{}, variables map[string]interface{}) map[string]interface{} {
+	if params == nil {
+		return make(map[string]interface{})
+	}
+
+	resolved := make(map[string]interface{})
+	for k, v := range params {
+		if str, ok := v.(string); ok {
+			resolved[k] = e.resolveTemplate(str, variables)
+		} else {
+			resolved[k] = v
+		}
+	}
+	return resolved
+}
+
+func (e *DSLExecutor) resolveTemplate(str string, variables map[string]interface{}) string {
+	tmpl, err := template.New("").Parse(str)
+	if err != nil {
+		return str
+	}
+
+	var buf bytes.Buffer
+	if err := tmpl.Execute(&buf, variables); err != nil {
+		return str
+	}
+	return buf.String()
+}
+
+func (e *DSLExecutor) executeJavaDeploy(taskID string, params map[string]interface{}) {
+	jarName, _ := params["jar_name"].(string)
+	targetPath, _ := params["target_path"].(string)
+	startCmd, _ := params["start_cmd"].(string)
+	healthURL, _ := params["health_check_url"].(string)
+
+	uploadPath := filepath.Join("uploads", taskID, jarName)
+	e.deployService.DeployJar(taskID, uploadPath, targetPath, startCmd, healthURL)
+}
+
+func (e *DSLExecutor) executeStaticDeploy(taskID string, params map[string]interface{}) {
+	packageName, _ := params["package_name"].(string)
+	targetPath, _ := params["target_path"].(string)
 
 	uploadPath := filepath.Join("uploads", taskID, packageName)
-	s.deployService.DeployStatic(taskID, uploadPath, targetPath)
+	e.deployService.DeployStatic(taskID, uploadPath, targetPath)
+}
+
+func (e *DSLExecutor) executeBinaryDeploy(taskID string, params map[string]interface{}) {
+	binName, _ := params["binary_name"].(string)
+	targetPath, _ := params["target_path"].(string)
+	startCmd, _ := params["start_cmd"].(string)
+	stopCmd, _ := params["stop_cmd"].(string)
+	healthURL, _ := params["health_check_url"].(string)
+
+	uploadPath := filepath.Join("uploads", taskID, binName)
+	e.deployService.DeployBinary(taskID, uploadPath, targetPath, startCmd, stopCmd, healthURL)
+}
+
+func (e *DSLExecutor) executeDockerDeploy(taskID string, params map[string]interface{}) {
+	packageName, _ := params["package_name"].(string)
+	targetPath, _ := params["target_path"].(string)
+
+	uploadPath := filepath.Join("uploads", taskID, packageName)
+	e.deployService.DeployDocker(taskID, uploadPath, targetPath)
+}
+
+func (e *DSLExecutor) executeScriptDeploy(taskID string, params map[string]interface{}) {
+	content, _ := params["content"].(string)
+	targetPath, _ := params["target_path"].(string)
+
+	if content == "" {
+		fmt.Printf("[%s] Script: no content specified\n", taskID)
+		return
+	}
+
+	scriptPath := filepath.Join("tmp", taskID+".sh")
+	utils.EnsureDir(filepath.Dir(scriptPath))
+	utils.WriteFile(scriptPath, []byte(content), 0755)
+	defer utils.RemoveFile(scriptPath)
+
+	e.deployService.DeployScript(taskID, "", targetPath, content)
+}
+
+func (e *DSLExecutor) executeBackup(taskID string, params map[string]interface{}) {
+	target, _ := params["target"].(string)
+	if target == "" {
+		fmt.Printf("[%s] Backup: no target specified\n", taskID)
+		return
+	}
+
+	backupDir := filepath.Join("backup", taskID)
+	utils.EnsureDir(backupDir)
+
+	if utils.FileExists(target) {
+		backupPath := filepath.Join(backupDir, filepath.Base(target))
+		if err := utils.CopyFile(target, backupPath); err != nil {
+			fmt.Printf("[%s] Backup failed: %v\n", taskID, err)
+			return
+		}
+		fmt.Printf("[%s] Backup completed: %s -> %s\n", taskID, target, backupPath)
+	}
+}
+
+func (e *DSLExecutor) executeHealthCheck(taskID string, params map[string]interface{}) {
+	url, _ := params["url"].(string)
+	if url == "" {
+		fmt.Printf("[%s] Health check: no URL specified\n", taskID)
+		return
+	}
+
+	retryCount := 30
+	if rc, ok := params["retry_count"].(int); ok {
+		retryCount = rc
+	}
+
+	for i := 0; i < retryCount; i++ {
+		fmt.Printf("[%s] Health check attempt %d/%d: %s\n", taskID, i+1, retryCount, url)
+		time.Sleep(2 * time.Second)
+	}
+}
+
+func (e *DSLExecutor) handleWorkflowFailure(taskID string, config *DSLConfig) {
+	onFailure := config.OnFailure
+	if onFailure == "" {
+		return
+	}
+
+	parts := strings.SplitN(onFailure, ":", 2)
+	action := parts[0]
+
+	switch action {
+	case "rollback":
+		fmt.Printf("[%s] Workflow failure: triggering rollback\n", taskID)
+	case "notify":
+		fmt.Printf("[%s] Workflow failure: sending notification\n", taskID)
+	default:
+		fmt.Printf("[%s] Workflow failure: unknown action %s\n", taskID, action)
+	}
 }

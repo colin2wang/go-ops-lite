@@ -4,10 +4,7 @@ import (
 	"bufio"
 	"fmt"
 	"net/http"
-	"os"
 	"os/exec"
-	"path/filepath"
-	"runtime"
 	"sync"
 	"time"
 
@@ -16,307 +13,115 @@ import (
 	"go-ops-lite/internal/utils"
 )
 
+type DeployContext struct {
+	TaskID     string
+	FilePath   string
+	TargetPath string
+	Params     map[string]string
+}
+
+type DeployStrategy interface {
+	Type() string
+	Execute(ctx *DeployContext, svc *DeployService) error
+}
+
 type DeployService struct {
 	workDir        string
 	backupDir      string
 	db             *database.DB
 	logSubscribers map[string][]*websocket.Conn
+	strategies     map[string]DeployStrategy
+	pathSafety     *PathSafety
 	mu             sync.RWMutex
 }
 
 func NewDeployService(workDir, backupDir string, db *database.DB) *DeployService {
-	return &DeployService{
+	svc := &DeployService{
 		workDir:        workDir,
 		backupDir:      backupDir,
 		db:             db,
 		logSubscribers: make(map[string][]*websocket.Conn),
+		strategies:     make(map[string]DeployStrategy),
+		pathSafety:     NewPathSafety(workDir, backupDir),
 	}
+	svc.registerStrategy(&JarDeployStrategy{})
+	svc.registerStrategy(&StaticDeployStrategy{})
+	svc.registerStrategy(&BinaryDeployStrategy{})
+	svc.registerStrategy(&DockerDeployStrategy{})
+	svc.registerStrategy(&ScriptDeployStrategy{})
+	return svc
+}
+
+func (s *DeployService) registerStrategy(strategy DeployStrategy) {
+	s.strategies[strategy.Type()] = strategy
+}
+
+func (s *DeployService) Deploy(taskID, strategyType string, ctx *DeployContext) error {
+	strategy, ok := s.strategies[strategyType]
+	if !ok {
+		return fmt.Errorf("unknown deploy strategy: %s", strategyType)
+	}
+	ctx.TaskID = taskID
+	return strategy.Execute(ctx, s)
 }
 
 func (s *DeployService) DeployJar(taskID, filePath, targetPath, startCmd, healthURL string) {
-	s.log(taskID, "INFO", "Starting JAR deployment...")
-	s.log(taskID, "INFO", fmt.Sprintf("Source: %s", filePath))
-
-	hash := s.calculateFileHash(filePath)
-	s.log(taskID, "INFO", fmt.Sprintf("File hash (SHA256): %s", hash))
-
-	backupPath := ""
-	historyID := s.createDeployRecord(taskID, "jar", filepath.Base(targetPath), hash)
-
-	if err := utils.EnsureDir(s.backupDir); err != nil {
-		s.log(taskID, "ERROR", fmt.Sprintf("Failed to create backup dir: %v", err))
-		s.updateDeployStatus(historyID, "failed")
-		return
+	ctx := &DeployContext{
+		TaskID:     taskID,
+		FilePath:   filePath,
+		TargetPath: targetPath,
+		Params: map[string]string{
+			"start_cmd":        startCmd,
+			"health_check_url": healthURL,
+		},
 	}
-
-	if utils.FileExists(targetPath) {
-		backupPath = filepath.Join(s.backupDir, fmt.Sprintf("%s_%s.bak", filepath.Base(targetPath), time.Now().Format("20060102_150405")))
-		s.log(taskID, "INFO", fmt.Sprintf("Backing up old file to: %s", backupPath))
-		if err := utils.CopyFile(targetPath, backupPath); err != nil {
-			s.log(taskID, "ERROR", fmt.Sprintf("Backup failed: %v", err))
-			s.updateDeployStatus(historyID, "failed")
-			return
-		}
-		s.updateDeployBackupPath(historyID, backupPath)
-	}
-
-	s.stopExistingProcess(targetPath, taskID)
-
-	if err := utils.MoveFile(filePath, targetPath); err != nil {
-		s.log(taskID, "ERROR", fmt.Sprintf("Failed to move file: %v", err))
-		s.updateDeployStatus(historyID, "failed")
-		return
-	}
-	s.log(taskID, "INFO", "File deployed successfully")
-
-	if startCmd != "" {
-		s.log(taskID, "INFO", "Starting application...")
-		if err := s.startProcess(startCmd, taskID); err != nil {
-			s.log(taskID, "ERROR", fmt.Sprintf("Failed to start process: %v", err))
-			s.updateDeployStatus(historyID, "failed")
-			return
-		}
-	}
-
-	if healthURL != "" {
-		s.log(taskID, "INFO", "Running health check...")
-		if err := s.healthCheck(healthURL); err != nil {
-			s.log(taskID, "WARN", fmt.Sprintf("Health check failed: %v", err))
-		} else {
-			s.log(taskID, "INFO", "Health check passed")
-		}
-	}
-
-	s.log(taskID, "INFO", "Deployment completed successfully")
-	s.updateDeployStatus(historyID, "success")
+	s.Deploy(taskID, "jar", ctx)
 }
 
 func (s *DeployService) DeployStatic(taskID, filePath, targetPath string) {
-	s.log(taskID, "INFO", "Starting static resource deployment...")
-	s.log(taskID, "INFO", fmt.Sprintf("Source: %s", filePath))
-
-	hash := s.calculateFileHash(filePath)
-	s.log(taskID, "INFO", fmt.Sprintf("File hash (SHA256): %s", hash))
-
-	historyID := s.createDeployRecord(taskID, "static", filepath.Base(targetPath), hash)
-
-	tmpDir := filepath.Join("tmp", taskID)
-	defer os.RemoveAll(tmpDir)
-
-	s.log(taskID, "INFO", "Extracting archive...")
-	if err := utils.ExtractArchive(filePath, tmpDir); err != nil {
-		s.log(taskID, "ERROR", fmt.Sprintf("Extract failed: %v", err))
-		s.updateDeployStatus(historyID, "failed")
-		return
+	ctx := &DeployContext{
+		TaskID:     taskID,
+		FilePath:   filePath,
+		TargetPath: targetPath,
+		Params:     map[string]string{},
 	}
-
-	if utils.FileExists(targetPath) {
-		bakPath := targetPath + ".bak"
-		s.log(taskID, "INFO", fmt.Sprintf("Backing up old directory to: %s", bakPath))
-		os.RemoveAll(bakPath)
-		if err := os.Rename(targetPath, bakPath); err != nil {
-			s.log(taskID, "ERROR", fmt.Sprintf("Backup failed: %v", err))
-			s.updateDeployStatus(historyID, "failed")
-			return
-		}
-		s.updateDeployBackupPath(historyID, bakPath)
-		defer os.RemoveAll(bakPath)
-	}
-
-	s.log(taskID, "INFO", "Moving new files to target...")
-	if err := os.Rename(tmpDir, targetPath); err != nil {
-		s.log(taskID, "ERROR", fmt.Sprintf("Move failed: %v", err))
-		s.updateDeployStatus(historyID, "failed")
-		return
-	}
-
-	s.log(taskID, "INFO", "Static resource deployment completed")
-	s.updateDeployStatus(historyID, "success")
+	s.Deploy(taskID, "static", ctx)
 }
 
 func (s *DeployService) DeployBinary(taskID, filePath, targetPath, startCmd, stopCmd, healthURL string) {
-	s.log(taskID, "INFO", "Starting binary deployment...")
-	s.log(taskID, "INFO", fmt.Sprintf("Source: %s", filePath))
-
-	hash := s.calculateFileHash(filePath)
-	s.log(taskID, "INFO", fmt.Sprintf("File hash (SHA256): %s", hash))
-
-	historyID := s.createDeployRecord(taskID, "binary", filepath.Base(targetPath), hash)
-
-	backupPath := ""
-	if utils.FileExists(targetPath) {
-		backupPath = filepath.Join(s.backupDir, fmt.Sprintf("%s_%s.bak", filepath.Base(targetPath), time.Now().Format("20060102_150405")))
-		s.log(taskID, "INFO", fmt.Sprintf("Backing up old file to: %s", backupPath))
-		if err := utils.EnsureDir(s.backupDir); err != nil {
-			s.log(taskID, "ERROR", fmt.Sprintf("Failed to create backup dir: %v", err))
-			s.updateDeployStatus(historyID, "failed")
-			return
-		}
-		if err := utils.CopyFile(targetPath, backupPath); err != nil {
-			s.log(taskID, "ERROR", fmt.Sprintf("Backup failed: %v", err))
-			s.updateDeployStatus(historyID, "failed")
-			return
-		}
-		s.updateDeployBackupPath(historyID, backupPath)
+	ctx := &DeployContext{
+		TaskID:     taskID,
+		FilePath:   filePath,
+		TargetPath: targetPath,
+		Params: map[string]string{
+			"start_cmd":        startCmd,
+			"stop_cmd":         stopCmd,
+			"health_check_url": healthURL,
+		},
 	}
-
-	if stopCmd != "" {
-		s.stopExistingProcess(targetPath, taskID)
-	}
-
-	if err := utils.MoveFile(filePath, targetPath); err != nil {
-		s.log(taskID, "ERROR", fmt.Sprintf("Failed to move file: %v", err))
-		s.updateDeployStatus(historyID, "failed")
-		return
-	}
-
-	if runtime.GOOS != "windows" {
-		os.Chmod(targetPath, 0755)
-	}
-
-	s.log(taskID, "INFO", "Binary deployed successfully")
-
-	if startCmd != "" {
-		s.log(taskID, "INFO", "Starting application...")
-		if err := s.startProcess(startCmd, taskID); err != nil {
-			s.log(taskID, "ERROR", fmt.Sprintf("Failed to start process: %v", err))
-			s.updateDeployStatus(historyID, "failed")
-			return
-		}
-	}
-
-	if healthURL != "" {
-		s.log(taskID, "INFO", "Running health check...")
-		if err := s.healthCheck(healthURL); err != nil {
-			s.log(taskID, "WARN", fmt.Sprintf("Health check failed: %v", err))
-		} else {
-			s.log(taskID, "INFO", "Health check passed")
-		}
-	}
-
-	s.log(taskID, "INFO", "Binary deployment completed successfully")
-	s.updateDeployStatus(historyID, "success")
+	s.Deploy(taskID, "binary", ctx)
 }
 
 func (s *DeployService) DeployDocker(taskID, filePath, targetPath string) {
-	s.log(taskID, "INFO", "Starting Docker Compose deployment...")
-	s.log(taskID, "INFO", fmt.Sprintf("Source: %s", filePath))
-
-	hash := s.calculateFileHash(filePath)
-	s.log(taskID, "INFO", fmt.Sprintf("File hash (SHA256): %s", hash))
-
-	historyID := s.createDeployRecord(taskID, "docker", filepath.Base(targetPath), hash)
-
-	tmpDir := filepath.Join("tmp", taskID)
-	defer os.RemoveAll(tmpDir)
-
-	s.log(taskID, "INFO", "Extracting archive...")
-	if err := utils.ExtractArchive(filePath, tmpDir); err != nil {
-		s.log(taskID, "ERROR", fmt.Sprintf("Extract failed: %v", err))
-		s.updateDeployStatus(historyID, "failed")
-		return
+	ctx := &DeployContext{
+		TaskID:     taskID,
+		FilePath:   filePath,
+		TargetPath: targetPath,
+		Params:     map[string]string{},
 	}
-
-	if utils.FileExists(targetPath) {
-		s.log(taskID, "INFO", "Stopping existing containers...")
-		stopCmd := fmt.Sprintf("cd %s && docker compose down", targetPath)
-		cmd := exec.Command("sh", "-c", stopCmd)
-		cmd.Run()
-	}
-
-	if utils.FileExists(targetPath) {
-		bakPath := targetPath + ".bak"
-		s.log(taskID, "INFO", fmt.Sprintf("Backing up old directory to: %s", bakPath))
-		os.RemoveAll(bakPath)
-		os.Rename(targetPath, bakPath)
-		s.updateDeployBackupPath(historyID, bakPath)
-		defer os.RemoveAll(bakPath)
-	}
-
-	s.log(taskID, "INFO", "Moving new files to target...")
-	if err := os.Rename(tmpDir, targetPath); err != nil {
-		s.log(taskID, "ERROR", fmt.Sprintf("Move failed: %v", err))
-		s.updateDeployStatus(historyID, "failed")
-		return
-	}
-
-	s.log(taskID, "INFO", "Starting Docker containers...")
-	startCmd := fmt.Sprintf("cd %s && docker compose up -d", targetPath)
-	cmd := exec.Command("sh", "-c", startCmd)
-	setProcessGroup(cmd)
-
-	stdout, _ := cmd.StdoutPipe()
-	stderr, _ := cmd.StderrPipe()
-	if err := cmd.Start(); err != nil {
-		s.log(taskID, "ERROR", fmt.Sprintf("Failed to start containers: %v", err))
-		s.updateDeployStatus(historyID, "failed")
-		return
-	}
-
-	go s.streamOutput(taskID, stdout)
-	go s.streamOutput(taskID, stderr)
-	cmd.Wait()
-
-	s.log(taskID, "INFO", "Docker Compose deployment completed")
-	s.updateDeployStatus(historyID, "success")
+	s.Deploy(taskID, "docker", ctx)
 }
 
 func (s *DeployService) DeployScript(taskID, filePath, targetPath, scriptContent string) {
-	s.log(taskID, "INFO", "Starting script deployment...")
-
-	historyID := s.createDeployRecord(taskID, "script", filepath.Base(targetPath), "")
-
-	var scriptPath string
-	if filePath != "" {
-		scriptPath = filePath
-		s.log(taskID, "INFO", fmt.Sprintf("Using script file: %s", filePath))
-	} else if scriptContent != "" {
-		scriptPath = filepath.Join("tmp", taskID+".sh")
-		if err := utils.EnsureDir(filepath.Dir(scriptPath)); err != nil {
-			s.log(taskID, "ERROR", fmt.Sprintf("Failed to create temp dir: %v", err))
-			s.updateDeployStatus(historyID, "failed")
-			return
-		}
-		if err := os.WriteFile(scriptPath, []byte(scriptContent), 0755); err != nil {
-			s.log(taskID, "ERROR", fmt.Sprintf("Failed to write script: %v", err))
-			s.updateDeployStatus(historyID, "failed")
-			return
-		}
-		defer os.Remove(scriptPath)
-		s.log(taskID, "INFO", "Script content written to temp file")
-	} else {
-		s.log(taskID, "ERROR", "No script provided")
-		s.updateDeployStatus(historyID, "failed")
-		return
+	ctx := &DeployContext{
+		TaskID:     taskID,
+		FilePath:   filePath,
+		TargetPath: targetPath,
+		Params: map[string]string{
+			"script_content": scriptContent,
+		},
 	}
-
-	s.log(taskID, "INFO", "Executing script...")
-	cmd := exec.Command("sh", scriptPath)
-	setProcessGroup(cmd)
-
-	if targetPath != "" {
-		cmd.Dir = targetPath
-	}
-
-	stdout, _ := cmd.StdoutPipe()
-	stderr, _ := cmd.StderrPipe()
-	if err := cmd.Start(); err != nil {
-		s.log(taskID, "ERROR", fmt.Sprintf("Failed to execute script: %v", err))
-		s.updateDeployStatus(historyID, "failed")
-		return
-	}
-
-	go s.streamOutput(taskID, stdout)
-	go s.streamOutput(taskID, stderr)
-
-	if err := cmd.Wait(); err != nil {
-		s.log(taskID, "ERROR", fmt.Sprintf("Script execution failed: %v", err))
-		s.updateDeployStatus(historyID, "failed")
-		return
-	}
-
-	s.log(taskID, "INFO", "Script execution completed")
-	s.updateDeployStatus(historyID, "success")
+	s.Deploy(taskID, "script", ctx)
 }
 
 func (s *DeployService) Rollback(id string) error {
@@ -336,10 +141,33 @@ func (s *DeployService) Rollback(id string) error {
 		return fmt.Errorf("backup file not found: %s", backupPath)
 	}
 
+	taskID := fmt.Sprintf("rollback-%s", id)
+	s.log(taskID, "INFO", fmt.Sprintf("Starting rollback for deploy %s", id))
+
+	s.log(taskID, "INFO", "Stopping current process...")
+	s.stopExistingProcess(filePath, taskID)
+
+	s.log(taskID, "INFO", fmt.Sprintf("Restoring from backup: %s", backupPath))
 	if err := utils.CopyFile(backupPath, filePath); err != nil {
+		s.log(taskID, "ERROR", fmt.Sprintf("Failed to restore from backup: %v", err))
 		return fmt.Errorf("failed to restore from backup: %w", err)
 	}
 
+	switch deployType {
+	case "jar":
+		s.log(taskID, "INFO", "Restarting application...")
+		startCmd := fmt.Sprintf("java -jar %s", filePath)
+		if err := s.startProcess(startCmd, taskID); err != nil {
+			s.log(taskID, "WARN", fmt.Sprintf("Failed to start process: %v", err))
+		}
+	case "binary":
+		s.log(taskID, "INFO", "Restarting binary...")
+		if err := s.startProcess(filePath, taskID); err != nil {
+			s.log(taskID, "WARN", fmt.Sprintf("Failed to start binary: %v", err))
+		}
+	}
+
+	s.log(taskID, "INFO", "Rollback completed successfully")
 	return nil
 }
 
@@ -379,6 +207,8 @@ func (s *DeployService) SubscribeLogs(taskID string, w http.ResponseWriter, r *h
 	}
 	defer conn.Close()
 
+	s.sendRecentLogs(conn, taskID, 100)
+
 	s.mu.Lock()
 	s.logSubscribers[taskID] = append(s.logSubscribers[taskID], conn)
 	s.mu.Unlock()
@@ -387,6 +217,51 @@ func (s *DeployService) SubscribeLogs(taskID string, w http.ResponseWriter, r *h
 		if _, _, err := conn.ReadMessage(); err != nil {
 			break
 		}
+	}
+
+	s.mu.Lock()
+	subs := s.logSubscribers[taskID]
+	for i, c := range subs {
+		if c == conn {
+			s.logSubscribers[taskID] = append(subs[:i], subs[i+1:]...)
+			break
+		}
+	}
+	s.mu.Unlock()
+}
+
+func (s *DeployService) sendRecentLogs(wsConn *websocket.Conn, taskID string, limit int) {
+	if s.db == nil {
+		return
+	}
+
+	dbConn := s.db.GetConn()
+	rows, err := dbConn.Query(
+		"SELECT task_id, level, message, created_at FROM task_logs WHERE task_id = ? ORDER BY created_at DESC LIMIT ?",
+		taskID, limit,
+	)
+	if err != nil {
+		return
+	}
+	defer rows.Close()
+
+	var logs []map[string]interface{}
+	for rows.Next() {
+		var tid, level, message string
+		var createdAt time.Time
+		if err := rows.Scan(&tid, &level, &message, &createdAt); err != nil {
+			continue
+		}
+		logs = append(logs, map[string]interface{}{
+			"task_id":    tid,
+			"level":      level,
+			"message":    message,
+			"created_at": createdAt,
+		})
+	}
+
+	for i := len(logs) - 1; i >= 0; i-- {
+		wsConn.WriteJSON(logs[i])
 	}
 }
 
@@ -475,6 +350,11 @@ func (s *DeployService) startProcess(cmdStr, taskID string) error {
 
 	if err := cmd.Start(); err != nil {
 		return err
+	}
+
+	pidManager := NewPIDManager(s.workDir)
+	if err := pidManager.SavePID(cmdStr, cmd.Process.Pid); err != nil {
+		s.log(taskID, "WARN", fmt.Sprintf("Failed to save PID file: %v", err))
 	}
 
 	go s.streamOutput(taskID, stdout)
